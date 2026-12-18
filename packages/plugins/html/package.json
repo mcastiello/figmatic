@@ -1,0 +1,60 @@
+{
+  "name": "@mcastiello/figmatic-html-plugin",
+  "version": "0.0.0",
+  "description": "Web Component export plugin for Figmatic.",
+  "author": "Marco Castiello <marco.castiello@gmail.com>",
+  "license": "MIT",
+  "type": "commonjs",
+  "source": [
+    "src/index.ts",
+    "src/component.ts"
+  ],
+  "main": "dist/index.cjs",
+  "cjs:main": "dist/index.cjs",
+  "module": "dist/index.modern.mjs",
+  "types": "dist/plugins/html/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/plugins/html/src/index.d.ts",
+      "require": "./dist/index.cjs",
+      "import": "./dist/index.modern.mjs",
+      "default": "./dist/index.modern.mjs"
+    },
+    "./component": {
+      "types": "./dist/plugins/html/src/component.d.ts",
+      "require": "./dist/component.cjs",
+      "import": "./dist/component.modern.mjs",
+      "default": "./dist/component.modern.mjs"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "component": [
+        "dist/plugins/html/src/component.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mcastiello/figmatic.git",
+    "directory": "packages/plugins/html"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "clean": "rimraf dist",
+    "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --target node --tsconfig tsconfig.build.json",
+    "build": "pnpm clean && pnpm compile",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@mcastiello/figmatic": "workspace:^"
+  },
+  "devDependencies": {
+    "@mcastiello/figmatic": "workspace:^"
+  }
+}

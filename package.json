@@ -1,55 +1,22 @@
 {
-  "name": "@mcastiello/figmatic",
-  "version": "0.3.1",
-  "author": "Marco Castiello <marco.castiello@gmail.com>",
-  "license": "MIT",
-  "source": "src/index.ts",
-  "main": "dist/index.cjs",
-  "module": "dist/index.modern.mjs",
-  "types": "dist/index.d.ts",
-  "type": "module",
-  "repository": {
-    "url": "git@github.com:mcastiello/figmatic.git",
-    "type": "git"
-  },
-  "typesVersions": {
-    "*": {
-      ".": [
-        "dist/index.d.ts"
-      ]
-    }
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
-      "import": "./dist/index.modern.mjs",
-      "default": "./dist/index.js"
-    }
-  },
-  "keywords": [
-    "Figma",
-    "Parser",
-    "WebComponent",
-    "Export Components",
-    "Code Generator"
-  ],
+  "name": "figmatic-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.4.1",
   "engines": {
-    "node": ">20.0.0"
+    "node": "^22.11 || ^24 || >=26"
   },
   "scripts": {
-    "clean": "rimraf ./dist ./coverage",
-    "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --tsconfig tsconfig.build.json",
-    "build": "yarn clean && yarn compile",
-    "debug": "tsx ./src/test.ts",
+    "clean": "rimraf coverage && pnpm -r run clean",
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
     "test": "jest --coverage",
-    "quality:fix": "eslint --fix src/**/*.ts",
-    "quality:check": "eslint src/**/*.ts"
-  },
-  "dependencies": {
-    "@mcastiello/event-bus": "^0.1.3"
+    "quality:fix": "pnpm quality:check --fix",
+    "quality:check": "eslint --ignore-pattern \"**/src/test.ts\" \"packages/*/src/**/*.ts\" \"packages/plugins/*/src/**/*.ts\"",
+    "sync:plugin-globals": "pnpm --filter @mcastiello/figmatic-plugin sync:plugin-globals"
   },
   "devDependencies": {
+    "@changesets/cli": "3.2.0",
+    "@changesets/parse": "1.1.0",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.13.9",
     "@typescript-eslint/eslint-plugin": "^8.25.0",
@@ -75,7 +42,10 @@
     "transform": {
       "^.+\\.ts?$": [
         "ts-jest",
-        { "useESM": true, "isolatedModules": true }
+        {
+          "useESM": true,
+          "isolatedModules": true
+        }
       ]
     },
     "testRegex": "src/.*\\.(test|spec)?\\.(ts)$",
@@ -86,22 +56,29 @@
     "setupFiles": [
       "./jest.setup.js"
     ],
+    "moduleNameMapper": {
+      "^@mcastiello/figmatic$": "<rootDir>/packages/figmatic/src/index.ts",
+      "^@mcastiello/figmatic-html-plugin$": "<rootDir>/packages/plugins/html/src/index.ts"
+    },
     "testEnvironment": "jsdom",
     "collectCoverageFrom": [
-      "src/**/*.ts",
-      "!src/types/*.ts",
-      "!src/resources/parse/parser.ts",
-      "!src/resources/parse/plugin.ts",
-      "!src/resources/parse/processor.ts",
-      "!src/resources/parse/parsed-node.ts",
-      "!src/resources/utilities/api.ts",
-      "!src/resources/components-collection.ts",
-      "!src/**/index.ts",
-      "!src/**/mock.ts"
+      "packages/*/src/**/*.ts",
+      "packages/plugins/*/src/**/*.ts",
+      "!packages/figmatic/src/types/*.ts",
+      "!packages/figmatic/src/resources/parse/plugin.ts",
+      "!**/src/**/index.ts",
+      "!**/src/**/mock.ts",
+      "!**/src/test.ts"
     ],
-    "moduleDirectories": [
-      "node_modules",
-      "src"
+    "roots": [
+      "<rootDir>/packages"
+    ],
+    "coverageReporters": [
+      "text",
+      "lcov",
+      "clover",
+      "json",
+      "json-summary"
     ]
   }
 }

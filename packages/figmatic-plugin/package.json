@@ -1,0 +1,47 @@
+{
+  "name": "@mcastiello/figmatic-plugin",
+  "version": "0.0.1",
+  "description": "Scoped TypeScript bindings for the live Figma Plugin API.",
+  "author": "Marco Castiello <marco.castiello@gmail.com>",
+  "license": "MIT",
+  "type": "module",
+  "source": "src/plugin.ts",
+  "main": "dist/plugin.cjs",
+  "module": "dist/plugin.modern.mjs",
+  "types": "dist/plugin.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/plugin.d.ts",
+        "default": "./dist/plugin.modern.mjs"
+      },
+      "require": {
+        "types": "./plugin.d.cts",
+        "default": "./dist/plugin.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "plugin.d.cts",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mcastiello/figmatic.git",
+    "directory": "packages/figmatic-plugin"
+  },
+  "engines": {
+    "node": ">20.0.0"
+  },
+  "scripts": {
+    "clean": "rimraf dist",
+    "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --tsconfig tsconfig.build.json",
+    "build": "pnpm clean && pnpm compile",
+    "typecheck": "tsc --noEmit",
+    "sync:plugin-globals": "node scripts/sync-plugin-globals.mjs"
+  },
+  "dependencies": {
+    "@figma/plugin-typings": "1.143.0"
+  }
+}

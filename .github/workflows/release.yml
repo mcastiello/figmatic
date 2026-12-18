@@ -1,0 +1,38 @@
+name: Figmatic Release Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      before-sha:
+        description: Parent commit before Changesets versioned the packages
+        required: true
+        type: string
+      version-sha:
+        description: Commit containing the Changesets version updates
+        required: true
+        type: string
+
+concurrency:
+  group: figmatic-release-master
+  queue: max
+
+jobs:
+  release:
+    name: Release Versioned Packages
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+      - name: Build and publish versioned packages
+        uses: ./.github/actions/release-packages
+        with:
+          before-sha: ${{ inputs.before-sha }}
+          version-sha: ${{ inputs.version-sha }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
