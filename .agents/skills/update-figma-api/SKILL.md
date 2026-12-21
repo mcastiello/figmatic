@@ -19,7 +19,7 @@ From the repository root, build the core package with `pnpm --filter @mcastiello
 
 Use the official [REST node types](https://developers.figma.com/docs/rest-api/file-node-types/) and [property types](https://developers.figma.com/docs/rest-api/file-property-types/). Compare observed fields and shapes with `packages/figmatic/src/types`, `src/nodes`, and the node dispatch in `src/resources/utilities/parser.ts` within the core package. Update the official `@figma/rest-api-spec` pin when needed. Check nested objects, nulls, and deprecated fields in the documented response. Instance children are available through `InstanceNode.overrides`.
 
-Add synthetic regression fixtures with the missing structures and run the live audit again after rebuilding. Record the mapping changes and verification results in `CHANGELOG.md`. Add a changeset for releasable core changes.
+Add synthetic regression fixtures with the missing structures and run the live audit again after rebuilding. Record the mapping changes and verification results in `docs/CHANGELOG.md`. Add a changeset for releasable core changes.
 
 ## Validate the workspace
 
@@ -33,4 +33,4 @@ pnpm quality:check
 pnpm test --runInBand
 ```
 
-Check that `@mcastiello/figmatic-plugin` resolves to the declarations and runtime bundles for both ESM and CommonJS. Type-check a small consumer of a recently added API when the pin changes. For a releasable change, add a changeset for `@mcastiello/figmatic-plugin` with a semver bump appropriate to the API changes. Record the old and new pins, mapping changes, and validation results in `CHANGELOG.md`. If the pin and generated declarations are already current, report the verified version and check results.
+Check that `@mcastiello/figmatic-plugin` resolves to the declarations and runtime bundles for both ESM and CommonJS. Type-check a small consumer of a recently added API when the pin changes. For a releasable change, add a changeset for `@mcastiello/figmatic-plugin` with a semver bump appropriate to the API changes. Record the old and new pins, mapping changes, and validation results in `docs/CHANGELOG.md`. If the pin and generated declarations are already current, report the verified version and check results.

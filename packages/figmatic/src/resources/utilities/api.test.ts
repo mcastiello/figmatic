@@ -126,6 +126,25 @@ describe("FigmaApi", () => {
     expect(lastImage.text).toHaveBeenCalledTimes(1);
   });
 
+  test("requests layer IDs only for SVG batches with the option enabled", async () => {
+    fetch.mockResolvedValue(jsonResponse({ images: {} }));
+    await FigmaApi.getFigmaFile(fileKey);
+    fetch.mockClear();
+    FigmaApi.setBatchSize(1);
+
+    const options = { svgIncludeNodeId: true };
+    await FigmaApi.downloadGraphicNodes(["1:1", "1:2"], ExportFormat.SVG, 2, options);
+    await FigmaApi.downloadGraphicNodes(["1:3"], ExportFormat.PNG, 2, options);
+    await FigmaApi.downloadGraphicNodes(["1:4"], ExportFormat.SVG, 1, { svgIncludeNodeId: false });
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${endpoint}/images/${fileKey}?ids=1:1&scale=2&format=svg&svg_include_node_id=true`,
+      `${endpoint}/images/${fileKey}?ids=1:2&scale=2&format=svg&svg_include_node_id=true`,
+      `${endpoint}/images/${fileKey}?ids=1:3&scale=2&format=png`,
+      `${endpoint}/images/${fileKey}?ids=1:4&scale=1&format=svg`,
+    ]);
+  });
+
   test("returns binary images as ArrayBuffers and uses the requested format and scale", async () => {
     const imageUrl = "https://assets.example.invalid/image.png";
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;

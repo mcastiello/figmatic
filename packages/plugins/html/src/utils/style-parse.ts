@@ -11,8 +11,8 @@ import {
   type NodeVariableBindings,
   type TypeStyle,
 } from "@mcastiello/figmatic";
-import { fontStyleTokenReference, tokenReference } from "../nodes/tokens";
-import { lengthValue, px } from "./styles";
+import { fontStyleTokenReference, tokenReference } from "./token-names";
+import { lengthValue, rem } from "./styles";
 
 type TextVariable = keyof NonNullable<TypeStyle["boundVariables"]>;
 type TextBindings = Pick<NodeVariableBindings, TextVariable>;
@@ -33,7 +33,7 @@ export const parseTextStyles = (style: Partial<TypeStyle>, bindings?: TextBindin
       map.set(property, lengthValue(value, getBinding(field)));
     } else {
       const token = getToken(field);
-      if (token) map.set(property, `calc(${token} * 1px)`);
+      if (token) map.set(property, `calc(${token} * ${rem(1)})`);
     }
   };
 
@@ -72,9 +72,9 @@ export const parseTextStyles = (style: Partial<TypeStyle>, bindings?: TextBindin
     (style.lineHeightPx === undefined && lineHeightPercent !== undefined);
   const lineHeightToken = getToken("lineHeight", (usePercent ? lineHeightPercent : style.lineHeightPx)?.toString());
   if (lineHeightToken) {
-    map.set("line-height", `calc(${lineHeightToken} * ${usePercent ? "1%" : "1px"})`);
+    map.set("line-height", `calc(${lineHeightToken} * ${usePercent ? "1%" : rem(1)})`);
   } else if (style.lineHeightPx !== undefined) {
-    map.set("line-height", px(style.lineHeightPx));
+    map.set("line-height", rem(style.lineHeightPx));
   } else if (lineHeightPercent !== undefined) {
     map.set("line-height", `${lineHeightPercent}%`);
   }

@@ -26,6 +26,9 @@ export type Markup = {
 export type ParsedComponent = {
   styles: ExportedStyles;
   markup: Markup;
+  /**
+   * Parser metadata and source fragments keyed by the export plugin.
+   */
   code?: Record<string, string[]>;
 };
 

@@ -1,66 +1,68 @@
 # Figmatic Storybook export plugin
 
-`HtmlStorybookPlugin` generates a Storybook file alongside each Web Component exported by `HtmlPlugin`. Each Figma variant gets a story with controls for its text layers, native input values, and placeholders where present.
+`HtmlStorybookPlugin` generates one Storybook file alongside each Web Component exported by `HtmlPlugin`. Both plugins use the same selected pages and skip definitions without a renderable template. Each file has an interactive **Playground** and a set of fixed **Visuals** stories.
 
 ## Export to disk
 
-From the Figmatic checkout, the [runnable example](../../../examples/html-storybook/README.md) exports both plugins and serves their output in a local Storybook.
+Use the [HTML export script](../html/README.md#export-to-disk) to load a Figma file and write the generated files. Install the Storybook exporter alongside its dependencies.
 
-Install `@mcastiello/figmatic`, `@mcastiello/figmatic-html-plugin`, and `@mcastiello/figmatic-html-storybook-plugin` in your app. Set `FIGMA_FILE` to the file key and `FIGMA_TOKEN` to your access token. The optional `FIGMA_PAGES` variable takes a comma-separated list of page names to limit the export.
+```sh
+pnpm add @mcastiello/figmatic-html-storybook-plugin
+```
 
-Save this as `export-figma.mjs` and run `node export-figma.mjs` from your app directory.
+Add these imports to the script.
 
 ```js
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { Figmatic } from "@mcastiello/figmatic";
-import { HtmlPlugin } from "@mcastiello/figmatic-html-plugin";
-import { HtmlStorybookPlugin } from "@mcastiello/figmatic-html-storybook-plugin";
+import { getStyleThemes, getTokenThemes } from "@mcastiello/figmatic-html-plugin";
+import { createHtmlStorybookPlugin } from "@mcastiello/figmatic-html-storybook-plugin";
+```
 
-const { FIGMA_FILE, FIGMA_TOKEN, FIGMA_PAGES } = process.env;
-if (!FIGMA_FILE || !FIGMA_TOKEN) {
-  throw new Error("Set FIGMA_FILE and FIGMA_TOKEN.");
-}
+After `Figmatic.load`, replace the HTML plugin registration and the `files` assignment with the following code. Keep the final file-writing loop.
 
-const pages = FIGMA_PAGES?.split(",")
-  .map((page) => page.trim())
-  .filter(Boolean);
-await Figmatic.load(FIGMA_FILE, FIGMA_TOKEN, pages?.length ? pages : undefined, { geometry: "paths" });
-
-Figmatic.registerExportPlugin(HtmlPlugin, "html");
-Figmatic.registerExportPlugin(HtmlStorybookPlugin, "storybook");
+```js
+const options = {
+  tagPrefix: process.env.FIGMA_TAG_PREFIX,
+  variantSeparator: process.env.FIGMA_VARIANT_SEPARATOR,
+  defaultVariant: process.env.FIGMA_DEFAULT_VARIANT,
+  tokenThemeCollection: process.env.FIGMA_TOKEN_THEME_COLLECTION,
+};
+Figmatic.registerExportPlugin(createHtmlPlugin(options), "html");
+Figmatic.registerExportPlugin(createHtmlStorybookPlugin(options), "storybook");
 
 const files = {
   ...(await Figmatic.generateExport("html")),
   ...(await Figmatic.generateExport("storybook")),
+  "themes.json": JSON.stringify(getTokenThemes(options.tokenThemeCollection), null, 2),
+  "style-themes.json": JSON.stringify(getStyleThemes(), null, 2),
 };
-const output = join("src", "generated");
-await mkdir(output, { recursive: true });
-
-for (const [filename, source] of Object.entries(files)) {
-  await writeFile(join(output, filename), source, "utf8");
-}
 ```
 
-The script writes both exports to `src/generated` and overwrites matching files on subsequent runs. Keep the story and its matching component in the same directory. With this layout, the generated component reads your app's `package.json` two levels above it and uses its version at build time. The story uses the sibling class's `TAG`, while its Storybook ID comes from the module name. The `tokens.css` file supplies Figma variables.
+Keep the [HTML generation options](../html/README.md) consistent across both plugins. Each story imports the sibling component class and uses its versioned `TAG`. The Storybook story ID uses the tag without the package version suffix. When export names collide, the sidebar adds `(v1)`, `(v2)`, and subsequent numbers to distinguish the duplicates.
 
 ```text
 src/generated/
-  search-field.ts
-  search-field.stories.js
+  exportable-components/
+    search-field.ts
+    search-field.stories.js
   tokens.css
+  themes.json
+  style-themes.json
 ```
 
-A story selects the variant's ordinary values together. Interact with the component in the canvas to preview CSS states such as `:hover` and `:active`.
+The two JSON files are metadata for optional toolbar pickers. To export and preview from a checkout, use the [runnable example](../../../examples/html-storybook/README.md).
 
-## Load the stories
+## Configure Storybook
 
-Use the HTML Vite framework and add the generated story glob to the `stories` array in `.storybook/main.js`. [Storybook configuration](https://storybook.js.org/docs/10/configure)
+Add the generated story glob to `.storybook/main.js` in an HTML Vite Storybook. The `groupFigmaticVisuals` indexer gives the generated visual stories their own sidebar group inside the component. The example disables Highlight to avoid Storybook scanning the full preview on control changes in large exports. [Storybook indexers](https://storybook.js.org/docs/10/api/main-config/main-config-indexers) ? [Storybook feature configuration](https://storybook.js.org/docs/10/api/main-config/main-config-features#highlight)
 
 ```js
+import { groupFigmaticVisuals } from "@mcastiello/figmatic-html-storybook-plugin";
+
 export default {
   framework: "@storybook/html-vite",
+  features: { highlight: false },
   stories: ["../src/generated/**/*.stories.js"],
+  experimental_indexers: groupFigmaticVisuals,
 };
 ```
 
@@ -70,80 +72,87 @@ Import the generated stylesheet in `.storybook/preview.js`. [Storybook CSS impor
 import "../src/generated/tokens.css";
 ```
 
+The example preview configuration also reads `themes.json` and `style-themes.json` for the **Token theme** and **Style theme** toolbar pickers. Each picker applies its selection independently. Choose **As designed** to clear that picker's override and use the authored colors. Component-set backgrounds follow the active token or style when the Figma paint is bound to it. [Example preview configuration](../../../examples/html-storybook/.storybook/preview.js) ? [HTML theme rules](../html/README.md#variable-and-saved-style-themes)
+
+## Playground and Visuals
+
+Playground controls update the attributes used by the generated component. A variant dropdown appears when a variant type has multiple selectable choices. Every option represents an authored selection. A component with `State=Add`, `State=Remove`, `State=Add;Highlight`, and `State=Remove;Highlight` offers `Add`, `Remove`, `Add, Highlight`, and `Remove, Highlight`. [Generated variant attributes](../html/README.md#variant-and-paint-attributes)
+
+The main component's controls appear first. Each direct child instance has one section for its variants and the text in its subtree. Nested text controls include the relative instance path, such as `Price Box / Amount`. Nested variants follow their authored selections. Direct child variants follow the active parent variant until you select a value for that instance. Their initial values come from the authored instance selections and the component's defaults for any unset type.
+
+Text controls start with the authored text and placeholders. Edit native input values directly in the preview. Playground reuses the mounted component when controls change, so native inputs keep their focus and entered values through unrelated changes.
+
+Each Visuals story captures one authored variant of the main component with the authored child selections and text. It uses the Figma variant's dimensions and can capture CSS pseudo-states without moving the pointer. The Playground keeps responsive and intrinsic sizing. Chromatic skips Playground snapshots, and Visuals have Controls disabled.
+
 ## Generated story example
 
-This formatted excerpt from `search-field.stories.js` shows the empty-state story and its default values in Storybook's Controls panel. The renderer applies root controls through reactive `data-*` attributes before mounting. For nested controls, the omitted `findInstance` helper follows `data-figma-instance-id` markers so the renderer can set the attribute on the owning child component after mounting.
+For a `Search Field` on `Exportable components`, Storybook shows these paths.
+
+```text
+Exportable components/
+  Search Field/
+    Playground
+    Visuals/
+      State=Default
+      State=Focused
+```
+
+This excerpt shows the generated CSF metadata and exports. The generated renderers apply component variants and text to the Web Component and its child instances.
 
 ```js
-import { SearchFieldElement as $Component } from "./search-field.js";
+import { SearchField as $Component } from "./search-field.js";
 
-export default { id: "figmatic-search-field", title: "Search Field", component: $Component.TAG };
+export default {
+  id: "figmatic-search-field",
+  title: "Exportable components/Search Field",
+  component: $Component.TAG,
+};
 
-// findChildInstance and findInstance are defined here in the generated file.
-
-function createRender(selections, modes, fields) {
-  return (args) => {
-    const component = document.createElement($Component.TAG);
-    component.setAttribute("data-figma-variants", JSON.stringify(selections));
-    if (modes) component.setAttribute("data-figma-modes", modes);
-
-    const nested = [];
-    for (const { arg, attribute, instances } of fields) {
-      const value = args[arg];
-      if (typeof value !== "string") continue;
-      if (instances?.length) {
-        nested.push({ attribute, instances, value });
-      } else {
-        component.setAttribute(attribute, value);
-      }
-    }
-
-    if (nested.length) {
-      const observer = new MutationObserver(() => {
-        observer.disconnect();
-        for (const { attribute, instances, value } of nested) {
-          findInstance(component, instances)?.setAttribute(attribute, value);
-        }
-      });
-      observer.observe(component, { childList: true });
-    }
-
-    return component;
-  };
-}
-
-export const StateEmpty = {
-  name: "State=Empty",
-  args: {
-    placeholder: "Search products",
-    searchIconLabel: "Search",
-  },
+export const Playground = {
+  name: "Playground",
+  args: $defaults,
   argTypes: {
+    state: {
+      name: "State",
+      type: { name: "string" },
+      control: { type: "select" },
+      options: ["Default", "Focused"],
+      table: { category: "Component" },
+    },
     placeholder: {
       name: "Placeholder",
+      type: { name: "string" },
       control: "text",
+      table: { category: "Component" },
     },
-    searchIconLabel: {
-      name: "Search Icon / Label",
+    searchIconSymbolLabel: {
+      name: "Symbol / Label",
+      type: { name: "string" },
       control: "text",
+      table: { category: "Instance / Search Icon" },
     },
   },
-  render: createRender(
-    {
-      State: ["Empty"],
-    },
-    "theme-light",
-    [
-      {
-        arg: "placeholder",
-        attribute: "data-placeholder",
-      },
-      {
-        arg: "searchIconLabel",
-        attribute: "data-label",
-        instances: ["i0"],
-      },
-    ],
-  ),
+  parameters: { chromatic: { disableSnapshot: true } },
+  render: renderPlayground,
+};
+
+export const VisualStateDefault = {
+  name: "Visuals/State=Default",
+  tags: ["figmatic-visual"],
+  parameters: { controls: { disable: true }, actions: { disable: true } },
+  render: renderVisual(0),
+};
+
+export const VisualStateFocused = {
+  name: "Visuals/State=Focused",
+  tags: ["figmatic-visual"],
+  parameters: { controls: { disable: true }, actions: { disable: true } },
+  render: renderVisual(1),
 };
 ```
+
+## Export architecture
+
+The `src/parsers` folder contains the Storybook node, module, and Playground parsers. Shared utilities and types live behind the `src/utils` and `src/types` barrels. Parser, utility, and generator implementations have adjacent unit tests.
+
+Storybook creates its own node parsers for each plugin registration. Its component parsers read the shared HTML layout model and prepare Storybook-specific controls, defaults, and visual selections. The story generator assembles these sections from enum keys in `ParsedComponent.code`.

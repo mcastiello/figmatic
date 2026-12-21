@@ -12,6 +12,8 @@ import type {
   Style,
   TextPathTypeStyle as FigmaTextPathTypeStyle,
   TypeStyle as FigmaTypeStyle,
+  VariableAlias,
+  Vector,
 } from "@figma/rest-api-spec";
 import type { AnnotationProperty, ExportFormat, PropertyTypes, TextTruncation } from "./enumerators";
 import type { WithColorValues } from "../resources/parse/color";
@@ -81,6 +83,12 @@ export type GradientPaint = FigmaGradientPaint & {
 };
 
 export type Paint = Exclude<FigmaPaint, FigmaGradientPaint> | GradientPaint | (BasePaint & { type: "EMOJI" | "VIDEO" });
+
+export type SavedStyleSample = WithColorValues<
+  | { fills: Paint[]; size?: Vector; boundVariables?: { fills: VariableAlias[] } }
+  | { effects: Effect[] }
+  | { style: Omit<TypeStyle, "fills" | "hyperlink"> }
+>;
 
 export type PaintOverride = Omit<FigmaPaintOverride, "fills"> & { fills?: Paint[] };
 
@@ -157,6 +165,11 @@ export type VariableCollection = Omit<LocalVariableCollection, "remote" | "hidde
     inheritedVariableIds?: string[];
     localVariableIds?: string[];
   };
+
+export interface GraphicExportOptions {
+  /** Include Figma data-node-id attributes in rendered SVGs. */
+  svgIncludeNodeId?: boolean;
+}
 
 export type DownloadedGraphics<Format extends ExportFormat = ExportFormat.SVG> = Record<
   string,

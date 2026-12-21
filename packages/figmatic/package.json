@@ -33,6 +33,8 @@
     "clean": "rimraf dist",
     "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --tsconfig tsconfig.build.json",
     "build": "pnpm clean && pnpm compile",
+    "quality:check": "eslint --ignore-pattern \"src/test.ts\" \"src/**/*.ts\"",
+    "quality:fix": "pnpm run quality:check --fix",
     "typecheck": "tsc --noEmit",
     "debug": "tsx ./src/test.ts"
   },

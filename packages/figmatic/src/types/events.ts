@@ -33,7 +33,7 @@ export enum FigmaticEvents {
 export enum FigmaticSeverity {
   Debug = "debug",
   Info = "info",
-  Warning = "warning",
+  Warning = "warn",
   Error = "error",
 }
 

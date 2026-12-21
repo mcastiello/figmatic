@@ -49,6 +49,8 @@
     "clean": "rimraf dist",
     "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --target node --tsconfig tsconfig.build.json",
     "build": "pnpm clean && pnpm compile",
+    "quality:check": "eslint \"src/**/*.ts\"",
+    "quality:fix": "pnpm run quality:check --fix",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
@@ -56,5 +58,9 @@
   },
   "devDependencies": {
     "@mcastiello/figmatic": "workspace:^"
+  },
+  "dependencies": {
+    "colord": "2.9.3",
+    "saxes": "6.0.0"
   }
 }

@@ -2,13 +2,19 @@
 
 `@mcastiello/figmatic-plugin` provides typed access to the live Figma Plugin API from your plugin's main script. Use the returned `figma` object to read the current document and export selected layers from inside Figma.
 
-## Export a selected layer as SVG
+## Use the live Plugin API
 
 Install the bindings in your Figma plugin project.
 
 ```sh
 pnpm add @mcastiello/figmatic-plugin
 ```
+
+Call `getFigmaPluginGlobals()` from the plugin main script to get the live `figma` object and Figma's sandbox `fetch`. The return value also includes the `__html__` and `__uiFiles__` globals when available.
+
+The package exports standalone declarations for Figma nodes, shared properties, and API values. Use types such as `FrameNode` with the returned `figma` object. If a project uses Figma's ambient declarations, use its ambient `figma` object with those declarations so TypeScript can narrow values using that object's `mixed` symbol.
+
+## Export a selected layer as SVG
 
 Add this example to the main script bundled by your Figma plugin. Select a layer in Figma and run the plugin.
 
@@ -48,4 +54,8 @@ A blue circle on a 32 × 32 layer produces SVG like this. The dimensions, geomet
 </svg>
 ```
 
-To export Web Components or Storybook stories from a Figma file in Node.js, use the [HTML exporter](../plugins/html/README.md) or the [Storybook exporter](../plugins/html-storybook/README.md).
+## Maintain the bindings
+
+The package manifest pins the upstream `@figma/plugin-typings` version. The workspace verifies the generated declarations with TypeScript 5.7. From the repository root, use `$update-figma-api` in Codex to refresh the pin, regenerate the scoped globals, and check the package. [Package manifest](package.json) ? [API update skill](../../.agents/skills/update-figma-api/SKILL.md)
+
+For file access in Node.js, follow the [Figmatic library guide](../../docs/LIBRARY.md).

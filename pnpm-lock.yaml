@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  saxes@6.0.0:
+    hash: b4b20e46143a234353b7fe9dcb7683bc8c6add035743f12ab6fbe94dbfdd8d94
+    path: patches/saxes@6.0.0.patch
+
 importers:
 
   .:
@@ -76,6 +81,13 @@ importers:
         version: 1.143.0
 
   packages/plugins/html:
+    dependencies:
+      colord:
+        specifier: 2.9.3
+        version: 2.9.3
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0(patch_hash=b4b20e46143a234353b7fe9dcb7683bc8c6add035743f12ab6fbe94dbfdd8d94)
     devDependencies:
       '@mcastiello/figmatic':
         specifier: workspace:^
@@ -6951,7 +6963,7 @@ snapshots:
       is-potential-custom-element-name: 1.0.1
       nwsapi: 2.2.16
       parse5: 7.2.1
-      saxes: 6.0.0
+      saxes: 6.0.0(patch_hash=b4b20e46143a234353b7fe9dcb7683bc8c6add035743f12ab6fbe94dbfdd8d94)
       symbol-tree: 3.2.4
       tough-cookie: 4.1.4
       w3c-xmlserializer: 4.0.0
@@ -7730,7 +7742,7 @@ snapshots:
 
   safer-buffer@2.1.2: {}
 
-  saxes@6.0.0:
+  saxes@6.0.0(patch_hash=b4b20e46143a234353b7fe9dcb7683bc8c6add035743f12ab6fbe94dbfdd8d94):
     dependencies:
       xmlchars: 2.2.0
 

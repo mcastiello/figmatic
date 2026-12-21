@@ -1,5 +1,6 @@
 import {
   type Effect,
+  type SavedStyleSample,
   type Paint,
   type StyleData,
   type TypeStyle,
@@ -12,13 +13,34 @@ import {
 } from "../types";
 import { ColorValue, parseColors, type WithColorValues } from "./parse/color";
 import { NodeStyles, NodeStylesCollection, NodeTokensCollections } from "./utilities/maps";
+import type { SavedStyleSamples } from "./utilities/saved-style-samples";
+
+let savedStyleSamples: SavedStyleSamples = new Map();
+
+export function setSavedStyleSamples(samples: SavedStyleSamples): void {
+  savedStyleSamples = samples;
+}
 
 type ParsedVariable = WithColorValues<Variable>;
 type ResolvedVariableValue = boolean | number | string | ColorValue | undefined;
 
 class TokensCollectionMap extends Map<string, ParsedVariable> {
+  #revision = 0;
+
+  get revision(): number {
+    return this.#revision;
+  }
+
   override set(id: string, variable: Variable): this {
-    return super.set(id, parseColors(variable));
+    super.set(id, parseColors(variable));
+    this.#revision++;
+    return this;
+  }
+
+  override delete(id: string): boolean {
+    const deleted = super.delete(id);
+    if (deleted) this.#revision++;
+    return deleted;
   }
 
   getByCollection(collectionId: string): ParsedVariable[] {
@@ -49,6 +71,11 @@ class TokensCollectionMap extends Map<string, ParsedVariable> {
         data,
       };
     }
+  }
+
+  /** Gets representative values for a saved style, independent of the selected pages. */
+  getStyleSamples(id: string): readonly SavedStyleSample[] {
+    return savedStyleSamples.get(id) ?? [];
   }
 
   getStyles(): StyleData[] {
@@ -140,11 +167,13 @@ class TokensCollectionMap extends Map<string, ParsedVariable> {
       : this.resolveComposedColor(aliasValue, aliasMode, lineage);
   }
 
-  clear() {
+  override clear(): void {
     super.clear();
+    this.#revision++;
     NodeTokensCollections.clear();
     NodeStylesCollection.clear();
     NodeStyles.clear();
+    savedStyleSamples = new Map();
   }
 }
 

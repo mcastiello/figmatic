@@ -48,6 +48,7 @@ import type { ExportPlugin } from "../parse";
 import { ParsedNode } from "../parse/parsed-node";
 import { TokensCollection } from "../tokens-collection";
 import { NodesCollection } from "../nodes-collection";
+import { matchesPageName } from "./page-scope";
 import { ComponentsCollection } from "../components-collection";
 import { NodeNameMap, NodeStylesCollection, NodeTokensCollections, ParsedNodesCollection } from "./maps";
 
@@ -131,14 +132,7 @@ class Parser {
     if (typeof data?.id !== "string" || !data.id || typeof data.type !== "string") return;
 
     const { id, name, type } = data;
-    if (
-      type === NodeType.Canvas &&
-      pageFilters?.length &&
-      (typeof name !== "string" ||
-        !pageFilters.some((filter) =>
-          filter instanceof RegExp ? filter.test(name) : filter.toLowerCase() === name.toLowerCase(),
-        ))
-    ) {
+    if (type === NodeType.Canvas && !matchesPageName(name, pageFilters)) {
       return;
     }
 
@@ -175,14 +169,16 @@ class Parser {
     });
   }
 
-  async generateParsedNodes(plugin: ExportPlugin) {
+  async generateParsedNodes(plugin: ExportPlugin, isCurrent: () => boolean = () => true) {
     for (const node of NodesCollection.values()) {
+      if (!isCurrent()) return;
       const type = node.type as keyof NodesMap;
       const id = node.id;
       if (type && id && isTypedNode(node, type)) {
         if (node.isGraphicNode && plugin.graphicParser) {
           if (!node.parent?.isGraphicNode) {
             const parsedNode = await plugin.graphicParser.parse(node);
+            if (!isCurrent()) return;
 
             ParsedNodesCollection.set(id, new ParsedNode(parsedNode, []));
           }
@@ -190,6 +186,7 @@ class Parser {
           const parser = plugin.parsers[type] as NodeParser<keyof NodesMap>;
           if (parser) {
             const data = await parser.parse(node);
+            if (!isCurrent()) return;
             const children = node.children.map((child) => child.id).filter((id): id is string => !!id) || [];
             const parsedNode = new ParsedNode(data, children);
 

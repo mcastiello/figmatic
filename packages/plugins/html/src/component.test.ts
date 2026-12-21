@@ -1,10 +1,86 @@
-import { FigmaticComponent, type FigmaticTextBinding } from "./component";
+import type { FigmaticTextBinding } from "./types";
+import { FigmaticComponent, formatVariantAttributeValue, getComponentTag } from "./component";
+
+test("keeps versioned tags in kebab case and distinguishes package versions", () => {
+  expect(getComponentTag("FigmaticProductTile", "2.4.6")).toBe("figmatic-product-tile-v2-4-6");
+
+  const versions = ["2.4.6-beta.1", "2.4.6-beta-1", "2.4.6-Beta.1", "2.4.6+build.1"];
+  const tags = versions.map((version) => getComponentTag("preview-ui-product-tile", version));
+  expect(tags.every((tag) => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(tag))).toBe(true);
+  expect(new Set(tags).size).toBe(versions.length);
+});
 
 function htmlTemplate(markup: string): HTMLTemplateElement {
   const template = document.createElement("template");
   template.innerHTML = markup;
   return template;
 }
+
+test("restores authored inline formatting when a text override is removed", () => {
+  const template = htmlTemplate('<p data-figma-text="t0">Price <span class="bold">123</span></p>');
+  class StyledTextComponent extends FigmaticComponent {
+    static override readonly textBindings = [
+      {
+        attribute: "data-price",
+        targets: [{ id: "t0", target: "text", value: "Price 123" }],
+        defaults: { 0: "Price 123" },
+      },
+    ] as const;
+
+    protected override get template() {
+      return template;
+    }
+  }
+
+  customElements.define("test-styled-text", StyledTextComponent);
+  const component = document.createElement("test-styled-text");
+  component.setAttribute("data-price", "Price 456");
+  document.body.append(component);
+  try {
+    expect(component.textContent).toBe("Price 456");
+    expect(component.querySelector(".bold")).toBeNull();
+    component.removeAttribute("data-price");
+    expect(component.textContent).toBe("Price 123");
+    expect(component.querySelector(".bold")?.textContent).toBe("123");
+  } finally {
+    component.remove();
+  }
+});
+
+test("applies authored instance paints without changing other instances of the shared template", () => {
+  const template = htmlTemplate(
+    '<div data-figma-layer="background"></div><div data-figma-layer="vector"><svg><path data-figma-fill d="M0 0H8V8Z"></path><path d="M0 0L8 8"></path></svg></div>',
+  );
+  class PaintComponent extends FigmaticComponent {
+    protected override get template() {
+      return template;
+    }
+  }
+
+  customElements.define("test-instance-paint", PaintComponent);
+  const painted = document.createElement("test-instance-paint");
+  const original = document.createElement("test-instance-paint");
+  painted.setAttribute(
+    "data-figma-paints",
+    JSON.stringify([
+      { layer: "background", background: "rgba(0, 0, 0, 0.05)" },
+      { layer: "vector", color: "red" },
+    ]),
+  );
+  document.body.append(painted, original);
+  try {
+    expect(painted.querySelector<HTMLElement>('[data-figma-layer="background"]')?.style.backgroundColor).toBe(
+      "rgba(0, 0, 0, 0.05)",
+    );
+    expect(painted.querySelector<SVGElement>("[data-figma-fill]")?.style.fill).toBe("red");
+    expect(painted.querySelector<SVGElement>("path:not([data-figma-fill])")?.style.fill).toBe("");
+    expect(original.querySelector<HTMLElement>('[data-figma-layer="background"]')?.style.background).toBe("");
+    expect(original.querySelector<SVGElement>("[data-figma-fill]")?.style.fill).toBe("");
+  } finally {
+    painted.remove();
+    original.remove();
+  }
+});
 
 enum VariantType {
   State = "State",
@@ -569,4 +645,222 @@ test("applies observed markup attributes when upgrading an existing element", ()
     "Before definition",
     "Before definition",
   ]);
+});
+
+test("reacts to split variant attributes without reflecting programmatic selections", () => {
+  const values = ["Checked, ready", "Shared\\Draft"] as const;
+  const template = htmlTemplate("<span>Mounted once</span>");
+  class AttributeVariants extends FigmaticComponent<{ Status: "Default" | (typeof values)[number]; Size: Size }> {
+    protected static override readonly variantAttributes = {
+      "data-variant-status": "Status",
+      "data-variant-size": "Size",
+    };
+
+    constructor() {
+      super({ Status: ["Default"], Size: [Size.Small] });
+    }
+
+    protected override get template() {
+      return template;
+    }
+
+    protected override selectVariant(): number {
+      return this.matchVariant([
+        { Status: "Default", Size: Size.Small },
+        { Status: values, Size: Size.Small },
+        { Status: values[0], Size: Size.Small },
+        { Status: "Default", Size: Size.Large },
+        { Status: values, Size: Size.Large },
+        { Status: values[0], Size: Size.Large },
+      ]);
+    }
+  }
+
+  customElements.define("test-split-variants", AttributeVariants);
+  const component = new AttributeVariants();
+  const encoded = values.map(formatVariantAttributeValue).join(", ");
+  component.setAttribute("data-variant-status", encoded);
+  component.setAttribute("data-variant-size", " Large ");
+  component.setVariant("Size", [Size.Small]);
+  document.body.append(component);
+  const content = component.firstElementChild;
+
+  expect(component.getVariant("Status")).toEqual(values);
+  expect(component.classList.contains("fv1")).toBe(true);
+  expect(component.getVariant("Size")).toEqual([Size.Small]);
+  component.setAttribute("data-variant-size", "Large");
+  expect(component.getVariant("Size")).toEqual([Size.Large]);
+
+  component.setVariant("Status", [values[0]]);
+  expect(component.classList.contains("fv5")).toBe(true);
+  expect(component.getAttribute("data-variant-status")).toBe(encoded);
+  component.setAttribute("data-variant-status", encoded);
+  expect(component.classList.contains("fv4")).toBe(true);
+
+  component.removeAttribute("data-variant-status");
+  expect(component.getVariant("Status")).toEqual(["Default"]);
+  expect(component.getVariant("Size")).toEqual([Size.Large]);
+  expect(component.classList.contains("fv3")).toBe(true);
+
+  component.remove();
+  component.removeAttribute("data-variant-size");
+  document.body.append(component);
+  expect(component.classList.contains("fv0")).toBe(true);
+  expect(component.firstElementChild).toBe(content);
+});
+
+test("changes one instance's paints and restores authored inline or class styles on removal", () => {
+  const template = htmlTemplate(`<div data-figma-layer="background" style="background-color: blue; padding: 1rem"></div>
+<span data-figma-layer="text" style="color: green">Original label</span>
+<div data-figma-layer="vector"><svg><path data-figma-fill d="M0 0H8V8Z"></path><path d="M0 0L8 8"></path></svg></div>
+<test-inner-layer data-figma-instance="Inner"><span data-figma-layer="text" style="color: purple"></span></test-inner-layer>`);
+  class AttributePaints extends FigmaticComponent {
+    protected static override readonly paintAttributes = {
+      "data-paint-background": { layer: "background", property: "background" },
+      "data-paint-text": { layer: "text", property: "color" },
+      "data-paint-vector": { layer: "vector", property: "color" },
+    } as const;
+
+    protected override get template() {
+      return template;
+    }
+  }
+
+  customElements.define("test-split-paints", AttributePaints);
+  const painted = new AttributePaints();
+  const sibling = new AttributePaints();
+  painted.setAttribute("data-paint-background", "red");
+  document.body.append(painted, sibling);
+
+  const background = painted.querySelector<HTMLElement>('[data-figma-layer="background"]');
+  const label = painted.querySelector<HTMLElement>(':scope > [data-figma-layer="text"]');
+  const vector = painted.querySelector<SVGElement>("[data-figma-fill]");
+  expect(background?.style.backgroundColor).toBe("red");
+  painted.setAttribute("data-paint-background", "yellow");
+  painted.setAttribute("data-paint-text", "red");
+  painted.setAttribute("data-paint-vector", "red");
+  expect(background?.style.backgroundColor).toBe("yellow");
+  expect(label?.style.color).toBe("red");
+  expect(vector?.style.fill).toBe("red");
+  expect(painted.querySelector<SVGElement>("path:not([data-figma-fill])")?.style.fill).toBe("");
+  expect(painted.querySelector<HTMLElement>("test-inner-layer > span")?.style.color).toBe("purple");
+  expect(sibling.querySelector<HTMLElement>('[data-figma-layer="background"]')?.style.backgroundColor).toBe("blue");
+
+  painted.removeAttribute("data-paint-background");
+  painted.removeAttribute("data-paint-text");
+  painted.removeAttribute("data-paint-vector");
+  expect(background?.style.backgroundColor).toBe("blue");
+  expect(background?.style.padding).toBe("1rem");
+  expect(label?.style.color).toBe("green");
+  expect(vector?.style.fill).toBe("");
+});
+
+test("reacts to SVG fill and stroke attributes while retaining presentation fallbacks and child ownership", () => {
+  const template = htmlTemplate(`
+    <svg data-figma-export-svg>
+      <path data-figma-layer="svg:logo" fill="var(--icon-fill, #123456)" stroke="var(--icon-stroke, #654321)"
+        style="stroke: purple !important" d="M0 0L8 8"></path>
+      <path fill="blue" d="M0 8L8 0"></path>
+    </svg>
+    <test-shape-child data-figma-instance="Inner">
+      <svg><path data-figma-layer="svg:logo" fill="orange" d="M0 0L8 8"></path></svg>
+    </test-shape-child>`);
+  class SvgPaintComponent extends FigmaticComponent {
+    protected static override readonly paintAttributes = {
+      "data-logo-fill": { layer: "svg:logo", property: "fill" },
+      "data-logo-stroke": { layer: "svg:logo", property: "stroke" },
+    } as const;
+
+    protected override get template() {
+      return template;
+    }
+  }
+
+  customElements.define("test-svg-paint", SvgPaintComponent);
+  const component = document.createElement("test-svg-paint");
+  const sibling = document.createElement("test-svg-paint");
+  component.setAttribute("data-logo-fill", "var(--user-fill, red)");
+  component.setAttribute("data-logo-stroke", "yellow");
+  document.body.append(component, sibling);
+  try {
+    const path = component.querySelector<SVGElement>("svg[data-figma-export-svg] path[data-figma-layer]")!;
+    expect(path.style.fill).toBe("var(--user-fill, red)");
+    expect(path.style.stroke).toBe("yellow");
+    expect(path.getAttribute("fill")).toBe("var(--icon-fill, #123456)");
+    expect(path.getAttribute("stroke")).toBe("var(--icon-stroke, #654321)");
+
+    component.setAttribute("data-logo-fill", "green");
+    component.setAttribute("data-logo-stroke", "var(--user-stroke, blue)");
+    expect(path.style.fill).toBe("green");
+    expect(path.style.stroke).toBe("var(--user-stroke, blue)");
+    expect(component.querySelector<SVGElement>("test-shape-child path")?.style.fill).toBe("");
+    expect(component.querySelector("test-shape-child path")?.getAttribute("fill")).toBe("orange");
+    expect(sibling.querySelector<SVGElement>("path[data-figma-layer]")?.style.stroke).toBe("purple");
+    expect(component.querySelector("path:not([data-figma-layer])")?.getAttribute("fill")).toBe("blue");
+
+    component.removeAttribute("data-logo-fill");
+    component.removeAttribute("data-logo-stroke");
+    expect(path.style.fill).toBe("");
+    expect(path.style.stroke).toBe("purple");
+    expect(path.style.getPropertyPriority("stroke")).toBe("important");
+    expect(path.getAttribute("fill")).toBe("var(--icon-fill, #123456)");
+    expect(path.getAttribute("stroke")).toBe("var(--icon-stroke, #654321)");
+  } finally {
+    component.remove();
+    sibling.remove();
+  }
+});
+
+test("scopes local SVG IDs separately for repeated markup and component clones", () => {
+  const svg = `
+    <svg data-figma-export-svg id="logo">
+      <defs>
+        <linearGradient id="tone"></linearGradient>
+        <clipPath id="crop"><use href="#shape"></use></clipPath>
+      </defs>
+      <path id="shape" fill="url(#tone) #123456" clip-path='url( "#crop" )' style="stroke: url(#tone)" d="M0 0L8 8"></path>
+      <use href="#shape" xlink:href="#shape"></use>
+      <use href="sprite.svg#shape" fill="url(sprite.svg#tone)" stroke="url(#missing)"></use>
+    </svg>`;
+  const template = htmlTemplate(`${svg}${svg}<svg id="plain"><path id="plain-shape" fill="url(#tone)"></path></svg>`);
+  class ScopedSvgComponent extends FigmaticComponent {
+    protected override get template() {
+      return template;
+    }
+  }
+
+  customElements.define("test-scoped-svg", ScopedSvgComponent);
+  const first = document.createElement("test-scoped-svg");
+  const second = document.createElement("test-scoped-svg");
+  document.body.append(first, second);
+  try {
+    const exports = [
+      ...first.querySelectorAll<SVGSVGElement>("svg[data-figma-export-svg]"),
+      ...second.querySelectorAll<SVGSVGElement>("svg[data-figma-export-svg]"),
+    ];
+    expect(exports).toHaveLength(4);
+    expect(new Set(exports.map(({ id }) => id)).size).toBe(4);
+    for (const root of exports) {
+      expect(root.id).toMatch(/^test-scoped-svg-svg-\d+-logo$/);
+      const gradient = root.querySelector("linearGradient")!;
+      const clip = root.querySelector("clipPath")!;
+      const shape = root.querySelector("path")!;
+      const [local, external] = Array.from(root.children).filter(({ localName }) => localName === "use");
+      expect(shape.getAttribute("fill")).toBe(`url(#${gradient.id}) #123456`);
+      expect(shape.getAttribute("clip-path")).toBe(`url( "#${clip.id}" )`);
+      expect(shape.getAttribute("style")).toBe("stroke: url(#tone)");
+      expect(local.getAttribute("href")).toBe(`#${shape.id}`);
+      expect(local.getAttributeNS("http://www.w3.org/1999/xlink", "href")).toBe(`#${shape.id}`);
+      expect(clip.querySelector("use")?.getAttribute("href")).toBe(`#${shape.id}`);
+      expect(external.getAttribute("href")).toBe("sprite.svg#shape");
+      expect(external.getAttribute("fill")).toBe("url(sprite.svg#tone)");
+      expect(external.getAttribute("stroke")).toBe("url(#missing)");
+    }
+    expect(first.querySelector("#plain-shape")?.getAttribute("fill")).toBe("url(#tone)");
+    expect(template.content.querySelector("svg[data-figma-export-svg]")?.id).toBe("logo");
+    expect(template.content.querySelector('[id="tone"]')?.id).toBe("tone");
+  } finally {
+    first.remove();
+    second.remove();
+  }
 });

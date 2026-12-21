@@ -7,14 +7,21 @@
     "node": "^22.12 || ^24 || >=26"
   },
   "scripts": {
-    "export": "node --env-file-if-exists=.env.local export.mjs",
+    "clean": "node clean.mjs storybook",
+    "clean:generated": "node clean.mjs generated",
+    "clean:all": "pnpm run clean && pnpm run clean:generated",
+    "quality:check": "pnpm --dir ../.. exec eslint --env node --env browser --env es2022 \"examples/html-storybook/*.mjs\" \"examples/html-storybook/.storybook/*.js\"",
+    "quality:fix": "pnpm run quality:check --fix",
+    "export": "pnpm run clean:generated && node --env-file-if-exists=.env.local export.mjs",
+    "postexport": "pnpm --dir ../.. exec eslint --env browser --env es2022 --fix \"examples/html-storybook/src/generated/**/*.ts\"",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --disable-telemetry",
-    "storybook:build": "storybook build --output-dir dist/storybook --disable-telemetry"
+    "storybook:build": "pnpm run clean && storybook build --output-dir dist/storybook --disable-telemetry"
   },
   "dependencies": {
     "@mcastiello/figmatic": "link:../../packages/figmatic",
     "@mcastiello/figmatic-html-plugin": "link:../../packages/plugins/html",
-    "@mcastiello/figmatic-html-storybook-plugin": "link:../../packages/plugins/html-storybook"
+    "@mcastiello/figmatic-html-storybook-plugin": "link:../../packages/plugins/html-storybook",
+    "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
     "@storybook/html-vite": "10.6.7",

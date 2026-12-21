@@ -14,7 +14,10 @@ class ComponentsCollectionMap extends Map<string, FigmaComponent> {
     return this.plugins.get(name);
   }
 
-  async generateExport(pluginName: string = "default"): Promise<Record<string, string>> {
+  async generateExport(
+    pluginName: string = "default",
+    isCurrent: () => boolean = () => true,
+  ): Promise<Record<string, string>> {
     const result: Record<string, string> = {};
     const plugin = this.plugins.get(pluginName);
     let sharedStyles: ExportedElement[] = [];
@@ -27,6 +30,7 @@ class ComponentsCollectionMap extends Map<string, FigmaComponent> {
       } catch (error) {
         Logger.log(`Error while generating tokens`, FigmaticSeverity.Error, Date.now(), { error });
       }
+      if (!isCurrent()) return {};
       try {
         Logger.log(`Export shared styles`, FigmaticSeverity.Debug);
         sharedStyles = await plugin.processor.generateStyles();
@@ -34,7 +38,9 @@ class ComponentsCollectionMap extends Map<string, FigmaComponent> {
         Logger.log(`Error while generating tokens`, FigmaticSeverity.Error, Date.now(), { error });
       }
       for (const component of this.values()) {
+        if (!isCurrent()) return {};
         try {
+          if (plugin.processor.shouldExportComponent?.(component) === false) continue;
           Logger.log(`Export component "${component.definition.name}"`, FigmaticSeverity.Debug);
           const exported = await plugin.processor.generateComponent(component, sharedStyles);
           result[exported.name] = exported.content;
@@ -49,7 +55,7 @@ class ComponentsCollectionMap extends Map<string, FigmaComponent> {
       }
     }
 
-    return result;
+    return isCurrent() ? result : {};
   }
 }
 

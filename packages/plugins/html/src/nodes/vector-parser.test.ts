@@ -6,9 +6,9 @@ import {
   type ParsedNode,
   type VectorNode,
 } from "@mcastiello/figmatic";
-import { HtmlPlugin } from "../index";
-import { staticTemplate } from "./static-template";
-import { buildTemplate } from "./template";
+import { HtmlPlugin } from "..";
+import { StaticTemplateParser } from "../parsers/static-template-parser";
+import { TemplateParser } from "../parsers/template-parser";
 import { VectorParser } from "./vector-parser";
 
 describe("vector geometry export", () => {
@@ -63,13 +63,16 @@ describe("vector geometry export", () => {
     await Figmatic.load("synthetic-vectors", "test-token", undefined, { geometry: "paths" });
     expect(NodesCollection.getByType(NodeType.Vector)).toHaveLength(1);
     Figmatic.registerExportPlugin(HtmlPlugin);
-    const output = (await Figmatic.generateExport())["path-sample.ts"];
+    const output = (await Figmatic.generateExport())["page/path-sample.ts"];
     expect(output).toContain('viewBox="0 0 12 8"');
+    expect(output).toContain('preserveAspectRatio="none"');
     expect(output).toContain(`d="${fillPath}"`);
     expect(output).toContain(`d="${strokePath}"`);
-    expect(output).toContain("fill:#0000ff;fill-rule:evenodd");
-    expect(output).toContain("fill:#ff0000;fill-rule:nonzero");
-    expect(output).toContain("position:absolute;inset:0;overflow:visible;width:12px;height:8px");
+    expect(output).toContain("fill: #0000ff;\n    fill-rule: evenodd;");
+    expect(output).toContain("fill: #ff0000;\n    fill-rule: nonzero;");
+    expect(output).toContain(
+      "position: absolute;\n    inset: 0;\n    overflow: visible;\n    width: 100%;\n    height: 100%;",
+    );
     expect(output).not.toContain(' style="');
   });
 
@@ -89,19 +92,19 @@ describe("vector geometry export", () => {
         },
       } as unknown as VectorNode;
       const definition = await parser.parse(vector);
-      return buildTemplate(vector, () => ({ definition }) as ParsedNode, jest.fn());
+      return TemplateParser.parse(vector, () => ({ definition }) as ParsedNode, jest.fn());
     };
     const variants = await Promise.all([
       createVariant("first", new ColorValue({ r: 1, g: 0, b: 0 })),
       createVariant("second", new ColorValue({ r: 0, g: 0, b: 1 })),
     ]);
-    const { html, css } = staticTemplate("example-icon", variants);
+    const { html, css } = StaticTemplateParser.parse("example-icon", variants);
 
     expect(html.match(/<svg /g)).toHaveLength(1);
     expect(html.match(/<path /g)).toHaveLength(1);
     expect(html).toContain(`d="${path}"`);
     expect(html).not.toContain(" style=");
-    expect(css).toContain("fill:#ff0000");
-    expect(css).toContain("fill:#0000ff");
+    expect(css).toContain("fill: #ff0000;");
+    expect(css).toContain("fill: #0000ff;");
   });
 });

@@ -1,3 +1,4 @@
+import type { GetImageFillsResponse } from "@figma/rest-api-spec";
 import {
   type DownloadedGraphics,
   type ExportFile,
@@ -5,6 +6,7 @@ import {
   type FigmaFile,
   type FigmaLoadOptions,
   FigmaticSeverity,
+  type GraphicExportOptions,
   type PublishedVariablesFile,
   type VariablesFile,
 } from "../../types";
@@ -12,6 +14,30 @@ import { GRAPHIC_RESPONSE_TYPES } from "../../types/constants";
 import { Logger } from "./log";
 
 const FIGMA_ENDPOINT = "https://api.figma.com/v1";
+const rasterMimeTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
+
+async function rasterDataUrl(link: string | undefined): Promise<string | undefined> {
+  if (!link) return;
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+
+    const image = await fetch(url.href, { credentials: "omit", redirect: "error" });
+    const mime = image.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+    if (!image.ok || !mime || !rasterMimeTypes.has(mime)) return;
+
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    if (!bytes.length) return;
+    const chunks: string[] = [];
+    const size = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += size) {
+      chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + size)));
+    }
+    return `data:${mime};base64,${btoa(chunks.join(""))}`;
+  } catch {
+    // A missing image should not prevent the rest of the Figma export.
+  }
+}
 
 class Api {
   private token: string | undefined;
@@ -20,6 +46,10 @@ class Api {
 
   setToken(token: string) {
     this.token = token;
+  }
+
+  setFile(fileName: string) {
+    this.fileName = fileName;
   }
 
   setBatchSize(batchSize: number) {
@@ -85,6 +115,34 @@ class Api {
     }
   }
 
+  async downloadImageFills(fileName: string, refs: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const images = new Map<string, string>();
+    if (!this.token || !refs.length) return images;
+    try {
+      const response = await fetch(`${FIGMA_ENDPOINT}/files/${encodeURIComponent(fileName)}/images`, {
+        headers: { "X-Figma-Token": this.token },
+        redirect: "error",
+      });
+      if (!response.ok) return images;
+
+      const links: GetImageFillsResponse = await response.json();
+      const available = links.meta?.images;
+      if (!available) return images;
+      const batchSize = Math.max(1, this.batchSize);
+      for (let offset = 0; offset < refs.length; offset += batchSize) {
+        const batch = refs.slice(offset, offset + batchSize);
+        const files = await Promise.all(batch.map((ref) => rasterDataUrl(available[ref])));
+        batch.forEach((ref, index) => {
+          const image = files[index];
+          if (image) images.set(ref, image);
+        });
+      }
+    } catch {
+      // Do not leak signed image URLs from network errors.
+    }
+    return images;
+  }
+
   calculateSize(image: string | ArrayBuffer): number {
     return (image instanceof ArrayBuffer ? image.byteLength : image.length) / 1024;
   }
@@ -97,13 +155,15 @@ class Api {
     nodeIds: string[],
     format: Format = ExportFormat.SVG as Format,
     scale = 1,
+    { svgIncludeNodeId }: GraphicExportOptions = {},
   ): Promise<DownloadedGraphics<Format>> {
     const images: DownloadedGraphics<Format> = {};
 
     if (this.token) {
       Logger.log(`Creating export for ${nodeIds.length} graphic nodes`, FigmaticSeverity.Debug);
+      const svgOptions = format === ExportFormat.SVG && svgIncludeNodeId ? "&svg_include_node_id=true" : "";
       const response = await fetch(
-        `${FIGMA_ENDPOINT}/images/${this.fileName}?ids=${nodeIds}&scale=${scale}&format=${format}`,
+        `${FIGMA_ENDPOINT}/images/${this.fileName}?ids=${nodeIds}&scale=${scale}&format=${format}${svgOptions}`,
         {
           method: "GET",
           headers: {
@@ -145,6 +205,7 @@ class Api {
     nodeIds: string[],
     format: Format = ExportFormat.SVG as Format,
     scale = 1,
+    options?: GraphicExportOptions,
   ): Promise<DownloadedGraphics<Format>> {
     let images: DownloadedGraphics<Format> = {};
 
@@ -158,8 +219,8 @@ class Api {
       Logger.log(`Graphic nodes will be downloaded in ${batches.length} batches`, FigmaticSeverity.Debug);
 
       for (let i = 0; i < batches.length; i++) {
-        Logger.log(`Start exporting batch ${i + 1}...`, FigmaticSeverity.Debug);
-        const downloadedImages = await this.downloadBatchOfGraphicNodes(batches[i], format, scale);
+        Logger.log(`Start exporting batch ${i + 1} of ${batches.length}...`, FigmaticSeverity.Debug);
+        const downloadedImages = await this.downloadBatchOfGraphicNodes(batches[i], format, scale, options);
 
         images = { ...images, ...downloadedImages };
       }
