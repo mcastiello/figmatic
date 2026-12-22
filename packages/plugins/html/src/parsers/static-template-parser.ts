@@ -480,15 +480,16 @@ export class StaticTemplateParser {
   }
 
   /**
-   * Finds the editable layer, which can be nested in any of the authored variants.
+   * Finds a native input owned by the current component.
    *
    * @param {TemplateElement | undefined} element Current template layer.
-   * @returns {boolean} Whether the layer contains an editable text control.
+   * @returns {boolean} Whether the layer contains an owned native input.
    */
   static containsInput(element: TemplateElement | undefined): boolean {
+    if (!element || "data-figma-instance" in element.attributes) return false;
     return (
-      element !== undefined &&
-      ("data-figma-input" in element.attributes || element.children.some(StaticTemplateParser.containsInput))
+      (element.tag === "input" && "data-figma-input" in element.attributes) ||
+      element.children.some(StaticTemplateParser.containsInput)
     );
   }
 
@@ -621,15 +622,17 @@ export class StaticTemplateParser {
   #textMarker(elements: Slot["elements"], path: readonly string[]): string | undefined {
     let id: string | undefined;
     for (const [index, layer] of elements) {
-      const text = layer.text;
-      if (!text) continue;
-      id ??= "t" + (this.#markerCount++).toString(36);
-      this.#texts[index].push({
-        id,
-        ...text,
-        ...this.#textField(text.label, path),
-        ...(layer.textRuns ? { runs: layer.textRuns } : {}),
-      });
+      for (const text of [layer.text, layer.placeholderText]) {
+        if (!text) continue;
+        id ??= "t" + (this.#markerCount++).toString(36);
+        const field = this.#textField(text.label, layer.tag === "input" ? [...path, text.target] : path);
+        this.#texts[index].push({
+          id,
+          ...text,
+          ...field,
+          ...(text === layer.text && layer.textRuns ? { runs: layer.textRuns } : {}),
+        });
+      }
     }
     return id;
   }
@@ -648,6 +651,11 @@ export class StaticTemplateParser {
       new Map(Array.from(elements, ([index, item]) => [index, item.placeholderStyles ?? {}])),
       classes,
       "::placeholder",
+    );
+    this.#stylesheet.elementStyles(
+      new Map(Array.from(elements, ([index, item]) => [index, item.placeholderShownStyles ?? {}])),
+      classes,
+      ":placeholder-shown",
     );
     if (active.length < parentVariants.length) {
       const visibility = this.#stylesheet.hideOutside(active);

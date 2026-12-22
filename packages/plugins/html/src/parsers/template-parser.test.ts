@@ -381,7 +381,7 @@ describe("buildTemplate", () => {
     expect(template?.styles["background-image"]).toBe(`${radial}, ${linear}`);
   });
 
-  test("adds an editor to the authored layer with separate placeholder and entered-text styles", () => {
+  test("styles one native input with separate authored placeholder and entered-text typography", () => {
     const label = node("label", NodeType.Text, [], { name: "Label", content: "Account name" });
     const placeholder = node("placeholder", NodeType.Text, [], {
       name: "Placeholder",
@@ -396,11 +396,17 @@ describe("buildTemplate", () => {
         frame: parsed({ markup: { tag: "div" }, styles: { name: "frame", rules: { "background-color": "#f0f0f0" } } }),
         placeholder: parsed({
           markup: { tag: "span", attributes: { class: "placeholder" } },
-          styles: { name: "placeholder", rules: { color: "#555555", "font-size": "0.875rem", width: "7.5rem" } },
+          styles: {
+            name: "placeholder",
+            rules: { color: "#555555", "font-size": "0.875rem", width: "7.5rem", "text-align": "center" },
+          },
         }),
         value: parsed({
           markup: { tag: "span" },
-          styles: { name: "value", rules: { color: "#111111", "font-size": "1rem", width: "5rem" } },
+          styles: {
+            name: "value",
+            rules: { color: "#111111", "font-size": "1rem", width: "5rem", "text-align": "left" },
+          },
         }),
       }),
     );
@@ -411,33 +417,32 @@ describe("buildTemplate", () => {
 
     expect(template?.children[0].attributes["data-figma-input-label"]).toBe("");
     expect(input).toMatchObject({
-      tag: "span",
-      styles: { color: "#555555", "font-size": "0.875rem", width: "7.5rem" },
-    });
-    const [editor, hint] = input?.children[0].children ?? [];
-    expect(editor).toMatchObject({
-      tag: "span",
-      attributes: {
-        contenteditable: "plaintext-only",
-        role: "textbox",
-        "data-figma-input": "",
-      },
+      tag: "input",
+      attributes: { type: "text", "data-figma-input": "" },
       text: { value: "", target: "value" },
-      styles: { color: "#111111", "font-size": "1rem" },
-    });
-    expect(hint).toMatchObject({
-      tag: "span",
-      attributes: { "data-figma-placeholder": "" },
-      content: "Enter &quot;your&quot; name &amp; title",
-      text: {
+      styles: { color: "#111111", "font-size": "1rem", width: "7.5rem", "text-align": "left" },
+      placeholderStyles: { color: "#555555", "font-size": "0.875rem", opacity: "1" },
+      placeholderShownStyles: { "text-align": "center" },
+      placeholderText: {
         label: "Placeholder",
         value: 'Enter "your" name & title',
         target: "placeholder",
         nodeId: "placeholder",
       },
+      content: "",
+      children: [],
     });
-    expect(editor?.attributes["aria-label"]).toBeUndefined();
-    expect(editor?.attributes["aria-placeholder"]).toBeUndefined();
+    expect(input?.attributes["aria-label"]).toBeUndefined();
+    expect(input?.attributes.placeholder).toBeUndefined();
+    const exported = StaticTemplateParser.parse("figmatic-field", [template]);
+    expect(exported.html).not.toContain("Enter");
+    expect(exported.html).not.toContain("</input>");
+    expect(exported.css).toContain("::placeholder");
+    expect(exported.css).toContain(":placeholder-shown {\n    text-align: center;");
+    const editorBindings = exported.texts[0].filter(({ target }) => target !== "text");
+    expect(editorBindings).toHaveLength(2);
+    expect(editorBindings[0].id).toBe(editorBindings[1].id);
+    expect(editorBindings[0].attribute).not.toBe(editorBindings[1].attribute);
     expect(input?.attributes.style).toBeUndefined();
     expect(nestedIcon?.tag).toBe("example-icon");
     expect(template?.children[1].children).toHaveLength(2);
@@ -456,10 +461,10 @@ describe("buildTemplate", () => {
     const value = node("value", NodeType.Text, [], { name: "Value", content: '42 "Main" Street' });
     const root = node("root", NodeType.Component, [hidden, value]);
     const input = TemplateParser.parse(root, () => undefined, jest.fn(), { input: true })?.children[0];
-    expect(input?.tag).toBe("span");
-    expect(input?.attributes.contenteditable).toBe("plaintext-only");
-    expect(input?.attributes["aria-placeholder"]).toBeUndefined();
-    expect(input?.content).toBe("42 &quot;Main&quot; Street");
+    expect(input?.tag).toBe("input");
+    expect(input?.attributes.type).toBe("text");
+    expect(input?.attributes.placeholder).toBeUndefined();
+    expect(input?.content).toBe("");
     expect(input?.text).toEqual({ label: "Value", value: '42 "Main" Street', target: "value", nodeId: "value" });
   });
 
@@ -509,6 +514,7 @@ describe("buildTemplate", () => {
 
       const editor = TemplateParser.parse(root, () => layer, jest.fn(), { input: true, styleTokens })?.children[0];
 
+      expect(editor?.tag).toBe("input");
       expect(editor?.styles).toMatchObject({
         width: "100%",
         height: "1.625rem",

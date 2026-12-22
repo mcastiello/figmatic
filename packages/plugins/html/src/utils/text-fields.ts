@@ -51,7 +51,7 @@ const reservedProperties = new Set(
 );
 
 const inputProperties = new Set(
-  "value defaultvalue placeholder name disabled readonly required form validity validationmessage willvalidate selectionstart selectionend selectiondirection select setselectionrange setrangetext checkvalidity reportvalidity setcustomvalidity reset".split(
+  "nativeinput value defaultvalue placeholder name disabled readonly required form validity validationmessage willvalidate selectionstart selectionend selectiondirection select setselectionrange setrangetext checkvalidity reportvalidity setcustomvalidity reset".split(
     " ",
   ),
 );
@@ -93,7 +93,10 @@ export function textFieldName(
   const blocked =
     /^\d/.test(words[0]) || words[0] === "figma" || reservedProperties.has(proposed.property.toLowerCase());
   const base = blocked ? names(["text", ...words]) : proposed;
-  if (input && inputProperties.has(base.property.toLowerCase())) base.property = names(["text", ...words]).property;
+  const property = base.property.toLowerCase();
+  if (property === "input" || (input && inputProperties.has(property))) {
+    base.property = names(["text", ...words]).property;
+  }
   let field = base;
   for (let suffix = 2; attributes.has(field.attribute) || properties.has(field.property); suffix++) {
     field = { attribute: `${base.attribute}-${suffix}`, property: `${base.property}${suffix}` };

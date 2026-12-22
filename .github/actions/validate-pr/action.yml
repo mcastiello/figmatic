@@ -30,5 +30,5 @@ runs:
         github-token: ${{ github.token }}
         json-summary-path: coverage/coverage-summary.json
         json-final-path: coverage/coverage-final.json
-        file-coverage-mode: all
+        file-coverage-mode: none
         name: Changed Package Coverage

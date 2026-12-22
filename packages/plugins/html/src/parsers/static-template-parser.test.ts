@@ -6,6 +6,16 @@ function layer(key: string, styles: Record<string, string> = {}, content = ""): 
   return { key, tag: "div", attributes: {}, styles, content, children: [] };
 }
 
+test("detects owned native inputs and stops at child instances", () => {
+  const input = { ...layer("input"), tag: "input", attributes: { "data-figma-input": "" } };
+  const group = { ...layer("group"), children: [input] };
+  const instance = { ...group, attributes: { "data-figma-instance": "Child" } };
+
+  expect(StaticTemplateParser.containsInput(group)).toBe(true);
+  expect(StaticTemplateParser.containsInput(instance)).toBe(false);
+  expect(StaticTemplateParser.containsInput({ ...input, tag: "span" })).toBe(false);
+});
+
 test("formats nested markup and scoped declarations with two spaces and preserves text whitespace", () => {
   const value = "  First line\n  Second line  ";
   const label = { ...layer("label", {}, value), tag: "span" };
@@ -552,13 +562,7 @@ test("keeps identically named instances in separate slots when their parent or c
 });
 
 test("shares an editable layer across variant text and source-style changes", () => {
-  const fragment = (name: string, value: string, marker: string, target: TemplateText["target"]): TemplateElement => ({
-    ...layer(name, {}, value),
-    tag: "span",
-    attributes: { [marker]: "" },
-    text: { label: name, target, value },
-  });
-  const inputVariant = (index: number, value: string, placeholder: string) => ({
+  const inputVariant = (index: number, value: string, placeholder: string): TemplateElement => ({
     ...layer("root"),
     attributes: { "data-figma-style-id": "outer:" + index },
     children: [
@@ -567,20 +571,27 @@ test("shares an editable layer across variant text and source-style changes", ()
         attributes: { "data-figma-modes": "theme-" + index },
         children: [
           {
-            ...fragment("Value", value, "data-figma-input", "value"),
+            ...layer("Value"),
+            tag: "input",
             attributes: {
+              type: "text",
               "data-figma-input": "",
               "data-figma-style-id": "editor:" + index,
             },
-            textRuns: [{ length: value.length, styles: { "font-weight": index ? "700" : "400" } }],
+            text: { label: "Value", target: "value", value },
+            placeholderText: { label: "Placeholder", target: "placeholder", value: placeholder },
           },
-          fragment("Placeholder", placeholder, "data-figma-placeholder", "placeholder"),
-          fragment("Label", placeholder, "data-figma-input-label", "text"),
+          {
+            ...layer("Label"),
+            tag: "span",
+            attributes: { "data-figma-input-label": "" },
+            text: { label: "Label", target: "text", value: placeholder },
+          },
         ],
       },
     ],
   });
-  const { html, css, hasInput, texts, instanceAttributes } = StaticTemplateParser.parse("figmatic-demo", [
+  const { html, hasInput, texts, instanceAttributes } = StaticTemplateParser.parse("figmatic-demo", [
     inputVariant(0, "First", "Choose"),
     inputVariant(1, "Second", "Search"),
   ]);
@@ -595,38 +606,32 @@ test("shares an editable layer across variant text and source-style changes", ()
   expect(hasInput).toBe(true);
   expect(template.content.children).toHaveLength(1);
   expect(parts("data-figma-input")).toEqual([["", null]]);
-  expect(parts("data-figma-placeholder")).toEqual([["", null]]);
   expect(parts("data-figma-input-label")).toEqual([["", null]]);
-  const editor = template.content.querySelector("[data-figma-input]");
-  expect(editor?.childElementCount).toBe(0);
+  const editor = template.content.querySelector<HTMLInputElement>("input[data-figma-input]");
+  expect(editor?.value).toBe("");
+  expect(editor?.placeholder).toBe("");
   expect(editor?.getAttribute("aria-label")).toBeNull();
   expect(editor?.getAttribute("data-figma-style-id")).toBeNull();
-  expect(css).not.toContain("font-weight");
-  expect(texts[0][0]).toMatchObject({
-    attribute: "data-value",
-    id: "t0",
-    value: "First",
-    runs: [{ length: 5, styles: { "font-weight": "400" } }],
-  });
-  expect(texts[1][0]).toMatchObject({
-    attribute: "data-value",
-    id: "t0",
-    value: "Second",
-    runs: [{ length: 6, styles: { "font-weight": "700" } }],
-  });
-  expect(texts[0][0].property).not.toBe("value");
+  expect(texts[0].slice(0, 2)).toMatchObject([
+    { attribute: "data-value", property: "textValue", id: "t0", target: "value", value: "First" },
+    { attribute: "data-placeholder", id: "t0", target: "placeholder", value: "Choose" },
+  ]);
+  expect(texts[1].slice(0, 2)).toMatchObject([
+    { attribute: "data-value", property: "textValue", id: "t0", target: "value", value: "Second" },
+    { attribute: "data-placeholder", id: "t0", target: "placeholder", value: "Search" },
+  ]);
 
   expect(template.content.querySelectorAll("template")).toHaveLength(0);
   expect(instanceAttributes).toEqual({
     0: {
       l0: { tag: "div", attributes: { "data-figma-style-id": "outer:0" } },
       l1: { tag: "div", attributes: { "data-figma-modes": "theme-0" } },
-      l2: { tag: "span", attributes: { "data-figma-style-id": "editor:0" } },
+      l2: { tag: "input", attributes: { "data-figma-style-id": "editor:0" } },
     },
     1: {
       l0: { tag: "div", attributes: { "data-figma-style-id": "outer:1" } },
       l1: { tag: "div", attributes: { "data-figma-modes": "theme-1" } },
-      l2: { tag: "span", attributes: { "data-figma-style-id": "editor:1" } },
+      l2: { tag: "input", attributes: { "data-figma-style-id": "editor:1" } },
     },
   });
 });

@@ -21,6 +21,7 @@ export enum HtmlCode {
   VariantOptions = "variantOptions",
   Attributes = "attributes",
   Defaults = "defaults",
+  InputMethods = "inputMethods",
   TextMethods = "textMethods",
   VariantMethods = "variantMethods",
 }

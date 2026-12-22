@@ -45,7 +45,7 @@ ${joinHtmlCode(parsed, HtmlCode.Attributes)}
    * Creates the component with its authored defaults.
    */
   constructor() {
-${joinHtmlCode(parsed, HtmlCode.Defaults)}  }${joinHtmlCode(parsed, HtmlCode.TextMethods, "")}
+${joinHtmlCode(parsed, HtmlCode.Defaults)}  }${joinHtmlCode(parsed, HtmlCode.InputMethods, "")}${joinHtmlCode(parsed, HtmlCode.TextMethods, "")}
 
   /**
    * Reads the shared template to clone when the element connects.

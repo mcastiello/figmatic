@@ -1,5 +1,18 @@
 # Changelog
 
+## Native text fields
+
+- Generate single-line HTML inputs with authored alignment, value typography, placeholder style, and Figma token references. Support native editing, validation, and form submission.
+- Declare the public `input` getter only on generated components that own a native `<input>`. The base class handles the active input, draft, focus, and selection across variant changes. Text layers named Input retain their `data-input` binding and use the `textInput` property.
+- Removed the input base class's forwarding methods for focus, blur, selection, range editing, and validation, along with its selection offset properties. Use the generated `input` getter for native operations and the component's `value` property to synchronize programmatic edits with form state.
+- Updated generated component and Storybook tests for native values, localized placeholders, centered text, and layout changes.
+- Regenerated the 430-component example. The Text Input preview matched the previous screenshot byte for byte, and the Select Stepper input kept centered alignment.
+
+## Test console output
+
+- Filtered jsdom stylesheet parse diagnostics for generated scoped or layered CSS in the Jest environment. Forwarded other jsdom diagnostics and application console output to Jest.
+- Disabled Rolldown timing advisories for the temporary component bundles used in tests.
+
 ## Upstream Saxes dependency
 
 - Removed the pnpm patch for Saxes 6.0.0. Enabled `skipLibCheck` in the HTML and HTML Storybook builds because the upstream declarations contain missing generic constraints. Strict checking of plugin source remains enabled.

@@ -19,10 +19,12 @@ export type TemplateElement = {
   content: string;
   children: TemplateElement[];
   text?: TemplateText;
+  placeholderText?: TemplateText;
   textRuns?: TextRun[];
   instanceNodeId?: string;
   paintStyleId?: string;
   placeholderStyles?: Record<string, string>;
+  placeholderShownStyles?: Record<string, string>;
   svgPaintAttributes?: SvgPaintAttribute[];
 };
 

@@ -6,6 +6,8 @@ import {
   Figmatic,
   LayoutMode,
   NodeType,
+  TextAlignHorizontal,
+  TextAlignVertical,
   type ExportedElement,
   type ExportPlugin,
   type FigmaComponent,
@@ -43,6 +45,8 @@ class InspectableHtmlProcessor extends HtmlProcessor {
     return module;
   }
 }
+
+type GeneratedInput = FigmaticInputComponent & { readonly input: HTMLInputElement | undefined };
 
 type GeneratedElement<Element extends HTMLElement = HTMLElement> = {
   new (): Element;
@@ -157,8 +161,24 @@ const fixture = {
             boundVariables: { paddingLeft: alias("field-inset") },
             children: [
               { ...label("field-label", "Search catalog"), name: "Search Label" },
-              { ...label("field-placeholder", "Search products"), name: "Placeholder" },
-              { ...label("field-text", "Example text"), name: "Input text", style: { fontSize: 14 } },
+              {
+                ...label("field-placeholder", "Search products"),
+                name: "Placeholder",
+                style: {
+                  fontSize: 12,
+                  textAlignHorizontal: TextAlignHorizontal.Center,
+                  textAlignVertical: TextAlignVertical.Center,
+                },
+              },
+              {
+                ...label("field-text", "Example text"),
+                name: "Input text",
+                style: {
+                  fontSize: 14,
+                  textAlignHorizontal: TextAlignHorizontal.Center,
+                  textAlignVertical: TextAlignVertical.Center,
+                },
+              },
             ],
           },
         ],
@@ -305,7 +325,12 @@ function buildProductionFixture(files: Record<string, string>): ProductionBundle
     };
 
     async function bundle(input, plugins) {
-      const build = await rolldown({ input, platform: "browser", plugins: [...plugins, runtimeResolver] });
+      const build = await rolldown({
+        input,
+        platform: "browser",
+        plugins: [...plugins, runtimeResolver],
+        checks: { bundlerTimings: false },
+      });
       try {
         const { output } = await build.generate({
           format: "cjs",
@@ -391,8 +416,14 @@ const buttonConsumer = `
     import { DemoIcon, DemoIconToneValue, DemoIconVariantType } from "./components/demo-icon.js";
     import { DemoSpark } from "./components/demo-spark.js";
     import { DemoField } from "./components/demo-field.js";
+    import type { FigmaticInputComponent } from "${runtimeImport}";
 
     const field = new DemoField();
+    const input: HTMLInputElement | undefined = field.input;
+    input?.setSelectionRange(0, 1);
+    const baseField: FigmaticInputComponent = field;
+    // @ts-expect-error Only the generated type exposes its native input.
+    baseField.input;
     // @ts-expect-error The field has no ordinary variants.
     field.getVariant("State");
     // @ts-expect-error The field has no child instances.
@@ -401,6 +432,8 @@ const buttonConsumer = `
     new DemoField({ State: [] });
 
     const button = new DemoButton();
+    // @ts-expect-error A component without an owned input has no input getter.
+    button.input;
     const markup: string = \`<\${DemoButton}></\${DemoButton}>\`;
     const icon: DemoIcon | undefined = button.getChildInstance(DemoButtonChildName.IconLabel);
     icon?.setVariant(DemoIconVariantType.Tone, [DemoIconToneValue.Loud]);
@@ -520,6 +553,7 @@ function checkProductionTypes(artifacts: readonly BundledArtifact[], literals: C
       BundleSignalBadgeVariantType,
     } from "@example/components/components/bundle-signal-badge";
     import { DemoField } from "@example/components/components/demo-field";
+    import type { FigmaticInputComponent } from "${runtimeImport}";
 
     const childName: \`\${BundleShowcasePanelChildName.PlacedSignalBadge}\` = ${JSON.stringify(literals.childName)};
     const toneType: \`\${BundleSignalBadgeVariantType.Tone}\` = ${JSON.stringify(literals.toneType)};
@@ -533,7 +567,15 @@ function checkProductionTypes(artifacts: readonly BundledArtifact[], literals: C
     const children: readonly [typeof BundleSignalBadge] =
       BundleShowcasePanelChildInstances[BundleShowcasePanelChildName.PlacedSignalBadge]();
 
-    new DemoField().value = "Localized input";
+    const field = new DemoField();
+    field.value = "Localized input";
+    const input: HTMLInputElement | undefined = field.input;
+    input?.setSelectionRange(0, 1);
+    const baseField: FigmaticInputComponent = field;
+    // @ts-expect-error Only the generated type exposes its native input.
+    baseField.input;
+    // @ts-expect-error A component without an owned input has no input getter.
+    panel.input;
     // @ts-expect-error The named child is the generated badge, not an editable field.
     const wrongChild: DemoField | undefined = panel.getChildInstance(BundleShowcasePanelChildName.PlacedSignalBadge);
     // @ts-expect-error The built component still restricts variant values to its generated enum.
@@ -958,43 +1000,55 @@ test("exports live light-DOM components with variant enums and typed first-level
   checkGeneratedTypes(files);
 
   const fieldModule = loadGenerated(files, "./components/demo-field.js") as {
-    DemoField: new () => FigmaticInputComponent;
+    DemoField: GeneratedElement<GeneratedInput>;
     DemoFieldTemplate: HTMLTemplateElement;
     DemoFieldStyles: string;
   };
   const field = new fieldModule.DemoField();
+  expect(FigmaticInputComponent.prototype).not.toHaveProperty("input");
+  expect(Object.getOwnPropertyDescriptor(fieldModule.DemoField.prototype, "input")?.get).toEqual(expect.any(Function));
+  expect(field.input).toBeUndefined();
   document.body.append(field);
   try {
-    const input = field.querySelector<HTMLElement>("[data-figma-input]");
-    expect(input?.tagName).toBe("SPAN");
-    expect(input?.getAttribute("contenteditable")).toBe("plaintext-only");
-    expect(input?.getAttribute("role")).toBe("textbox");
-    const placeholder = field.querySelector("[data-figma-placeholder]");
+    const input = field.querySelector<HTMLInputElement>("input[data-figma-input]");
+    if (!input) throw new Error("Expected a native input in the generated field");
+    expect(field.input).toBe(input);
+    expect(input.type).toBe("text");
+    expect(input.hasAttribute("contenteditable")).toBe(false);
+    expect(field.querySelector("[data-figma-placeholder]")).toBeNull();
     const inputLabel = field.querySelector("[data-figma-input-label]");
-    expect(input?.hasAttribute("aria-placeholder")).toBe(false);
     expect(field.placeholder).toBe("");
-    expect(placeholder?.textContent).toBe("");
+    expect(input.placeholder).toBe("");
     expect(inputLabel?.textContent).toBe("");
     field.setAttribute("data-search-label", "Catalogue");
     field.setAttribute("data-placeholder", "Rechercher des produits");
     expect(inputLabel?.textContent).toBe("Catalogue");
-    expect(input?.getAttribute("aria-labelledby")).toBe(inputLabel?.id);
-    expect(input?.getAttribute("aria-placeholder")).toBe("Rechercher des produits");
+    expect(input.getAttribute("aria-labelledby")).toBe(inputLabel?.id);
     expect(field.placeholder).toBe("Rechercher des produits");
-    expect(placeholder?.textContent).toBe("Rechercher des produits");
+    expect(input.placeholder).toBe("Rechercher des produits");
     field.placeholder = "Chercher un article";
-    expect(placeholder?.textContent).toBe("Chercher un article");
+    expect(input.placeholder).toBe("Chercher un article");
     field.removeAttribute("placeholder");
     field.removeAttribute("data-placeholder");
-    expect(placeholder?.textContent).toBe("");
+    expect(input.placeholder).toBe("");
     field.setAttribute("aria-label", "Rechercher dans le catalogue");
-    expect(input?.getAttribute("aria-label")).toBe("Rechercher dans le catalogue");
-    expect(input?.hasAttribute("aria-labelledby")).toBe(false);
+    expect(input.getAttribute("aria-label")).toBe("Rechercher dans le catalogue");
+    expect(input.hasAttribute("aria-labelledby")).toBe(false);
     expect(fieldModule.DemoFieldTemplate).toBeInstanceOf(HTMLTemplateElement);
     expect(fieldModule.DemoFieldStyles).toContain("font-size: 0.875rem;");
+    expect(fieldModule.DemoFieldStyles).toContain("text-align: center;");
+    expect(fieldModule.DemoFieldStyles).toContain("::placeholder");
     expect(field.value).toBe("");
+    field.required = true;
+    expect(input.required).toBe(true);
+    expect(input.validity.valueMissing).toBe(true);
     field.value = "One product";
-    expect(input?.textContent).toBe("One product");
+    expect(input.value).toBe("One product");
+    expect(input.validity.valueMissing).toBe(false);
+    field.readOnly = true;
+    expect(input.readOnly).toBe(true);
+    field.disabled = true;
+    expect(input.disabled).toBe(true);
   } finally {
     field.remove();
   }
@@ -1030,6 +1084,7 @@ test("exports live light-DOM components with variant enums and typed first-level
   document.body.append(button);
   try {
     expect(button.shadowRoot).toBeNull();
+    expect(button).not.toHaveProperty("input");
     expect([...button.classList].sort()).toEqual(["v0", "variant-state-idle"]);
     expect(button.textContent?.trim()).toBe("");
     expect(button.getVariant(DemoButtonVariantType.State)).toEqual(["Idle"]);
@@ -1333,16 +1388,20 @@ test("bundles compact HTML components while preserving variant, child, text, and
     host.remove();
   }
 
-  const { DemoField } = load("components/demo-field.cjs") as { DemoField: GeneratedElement<FigmaticInputComponent> };
+  const { DemoField } = load("components/demo-field.cjs") as { DemoField: GeneratedElement<GeneratedInput> };
   const field = new DemoField();
   field.setAttribute("aria-label", "Find a product");
   field.placeholder = "Search";
   document.body.append(field);
   try {
-    const editor = field.querySelector("[role=textbox]");
-    expect(editor?.getAttribute("contenteditable")).toBe("plaintext-only");
-    expect(editor?.getAttribute("aria-label")).toBe("Find a product");
-    expect(editor?.getAttribute("aria-placeholder")).toBe("Search");
+    const input = field.querySelector<HTMLInputElement>("input");
+    expect(input).toBeInstanceOf(HTMLInputElement);
+    expect(field.input).toBe(input);
+    expect(input?.type).toBe("text");
+    expect(input?.getAttribute("aria-label")).toBe("Find a product");
+    expect(input?.placeholder).toBe("Search");
+    field.value = "One product";
+    expect(input?.value).toBe("One product");
   } finally {
     field.remove();
   }
@@ -2533,7 +2592,7 @@ test("preserves localized input text and edits across authored focus layouts", a
   expect(source).not.toMatch(/data-figma-(?:layer|input)-content/);
 
   const { LocalizedFocusInput } = loadGenerated(files, "./components/localized-focus-input.js") as {
-    LocalizedFocusInput: GeneratedElement<FigmaticInputComponent>;
+    LocalizedFocusInput: GeneratedElement<GeneratedInput>;
   };
   const field = new LocalizedFocusInput();
   const initialValue = "Valeur initiale";
@@ -2541,34 +2600,52 @@ test("preserves localized input text and edits across authored focus layouts", a
   const placeholder = "Rechercher un produit";
   field.setAttribute("data-input-text", initialValue);
   field.setAttribute("data-placeholder", placeholder);
-  document.body.append(field);
+  field.name = "search";
+  const form = document.createElement("form");
+  form.append(field);
+  document.body.append(form);
   try {
-    const restingEditor = field.querySelector<HTMLElement>('[data-figma-input][data-figma-active="0"]');
-    const focusedEditor = field.querySelector<HTMLElement>('[data-figma-input][data-figma-active="1"]');
-    if (!restingEditor || !focusedEditor) throw new Error("Expected editors in both authored layouts");
-    expect(restingEditor.textContent).toBe(initialValue);
-    expect(restingEditor.getAttribute("aria-placeholder")).toBe(placeholder);
+    const restingEditor = field.querySelector<HTMLInputElement>('input[data-figma-input][data-figma-active="0"]');
+    const focusedEditor = field.querySelector<HTMLInputElement>('input[data-figma-input][data-figma-active="1"]');
+    if (!restingEditor || !focusedEditor) throw new Error("Expected native inputs in both authored layouts");
+    expect(field.input).toBe(restingEditor);
+    expect(restingEditor.value).toBe(initialValue);
+    expect(restingEditor.placeholder).toBe(placeholder);
+    expect(focusedEditor.disabled).toBe(true);
+    expect(new FormData(form).getAll("search")).toEqual([initialValue]);
 
-    // jsdom does not apply the scoped stylesheet. Supply its computed row and interaction event.
+    restingEditor.focus();
+    restingEditor.setSelectionRange(1, 4, "backward");
+    // jsdom does not apply the scoped stylesheet. Supply its computed row while focus changes.
     field.style.setProperty("--figmatic-active-variant", "1");
-    field.dispatchEvent(new Event("focusin"));
     await Promise.resolve();
     expect(field.defaultValue).toBe(initialValue);
     expect(field.value).toBe(initialValue);
-    expect(focusedEditor.textContent).toBe(initialValue);
+    expect(field.input).toBe(focusedEditor);
+    expect(document.activeElement).toBe(focusedEditor);
+    expect(focusedEditor.selectionStart).toBe(1);
+    expect(focusedEditor.selectionEnd).toBe(4);
+    expect(focusedEditor.selectionDirection).toBe("backward");
+    expect(focusedEditor.value).toBe(initialValue);
     expect(field.placeholder).toBe(placeholder);
-    expect(focusedEditor.getAttribute("aria-placeholder")).toBe(placeholder);
+    expect(focusedEditor.placeholder).toBe(placeholder);
+    expect(restingEditor.disabled).toBe(true);
+    expect(new FormData(form).getAll("search")).toEqual([initialValue]);
 
-    focusedEditor.textContent = editedValue;
+    focusedEditor.value = editedValue;
+    expect(new FormData(form).getAll("search")).toEqual([editedValue]);
     focusedEditor.dispatchEvent(new Event("input", { bubbles: true }));
     field.style.removeProperty("--figmatic-active-variant");
-    field.dispatchEvent(new Event("focusout"));
+    focusedEditor.blur();
     await Promise.resolve();
     expect(field.value).toBe(editedValue);
-    expect(restingEditor.textContent).toBe(editedValue);
-    expect(restingEditor.getAttribute("aria-placeholder")).toBe(placeholder);
+    expect(field.input).toBe(restingEditor);
+    expect(restingEditor.value).toBe(editedValue);
+    expect(restingEditor.placeholder).toBe(placeholder);
+    expect(focusedEditor.disabled).toBe(true);
+    expect(new FormData(form).getAll("search")).toEqual([editedValue]);
   } finally {
-    field.remove();
+    form.remove();
   }
 });
 

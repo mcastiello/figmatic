@@ -83,7 +83,6 @@ const variantEvents = [
   "toggle",
 ];
 const editorMarker = "[data-figma-input]";
-const placeholderMarker = "[data-figma-placeholder]";
 
 /** Base class for generated Figmatic custom elements. */
 export class FigmaticComponent<
@@ -560,11 +559,7 @@ export class FigmaticComponent<
     for (const { id, target, value: defaultValue } of binding.targets) {
       const element = this.#textMarkers.get(id);
       if (!element || !scope.contains(element)) continue;
-      if (
-        this.managesEditableBindings &&
-        target !== "text" &&
-        element.matches(`${editorMarker}, ${placeholderMarker}`)
-      ) {
+      if (this.managesEditableBindings && target !== "text" && element.matches(editorMarker)) {
         continue;
       }
       const owner = element.closest(liveInstanceMarker);
@@ -579,11 +574,7 @@ export class FigmaticComponent<
         continue;
       }
 
-      if (
-        target === "text" ||
-        (element.matches(editorMarker) && element.localName !== "input") ||
-        element.matches(placeholderMarker)
-      ) {
+      if (target === "text") {
         this.writeTextLayer(element, text, defaultValue);
       } else if (element.localName === "input" && element.namespaceURI === "http://www.w3.org/1999/xhtml") {
         const input = element as HTMLInputElement;
@@ -837,15 +828,17 @@ export class FigmaticComponent<
       else this.#instances.set(name, [child]);
     }
 
-    const inputs = Array.from(content.querySelectorAll<HTMLInputElement>("input[data-figma-input]")).filter(
-      (candidate) => !candidate.closest(instanceMarker),
-    );
-    for (const input of inputs) {
-      input.addEventListener("input", () => {
-        for (const alternate of inputs) {
-          if (alternate !== input && alternate.value !== input.value) alternate.value = input.value;
-        }
-      });
+    if (!this.managesEditableBindings) {
+      const inputs = Array.from(content.querySelectorAll<HTMLInputElement>("input[data-figma-input]")).filter(
+        (candidate) => !candidate.closest(instanceMarker),
+      );
+      for (const input of inputs) {
+        input.addEventListener("input", () => {
+          for (const alternate of inputs) {
+            if (alternate !== input && alternate.value !== input.value) alternate.value = input.value;
+          }
+        });
+      }
     }
 
     const bindings = this.#textBindings;
@@ -1010,17 +1003,14 @@ export class FigmaticComponent<
 }
 
 type EditableBinding = { attribute: string; value: string; defaults?: FigmaticTextBinding["defaults"] };
-type EditablePlaceholder = { element: HTMLElement; binding: EditableBinding };
 type EditableLayer = {
-  editor: HTMLElement;
-  placeholders: readonly EditablePlaceholder[];
+  editor: HTMLInputElement;
   label: string | null;
   value: EditableBinding;
   hint: EditableBinding;
 };
 
 const inputLabelMarker = "[data-figma-input-label]";
-const inputContentMarker = "data-figma-input-content";
 const inputNameMarker = "data-figma-input-name";
 const inputAriaAttributes = ["aria-label", "aria-labelledby", "aria-describedby", "aria-description", "aria-invalid"];
 const inputAttributes = [
@@ -1029,13 +1019,15 @@ const inputAttributes = [
   "disabled",
   "readonly",
   "required",
+  "name",
+  "form",
   "tabindex",
   ...inputAriaAttributes,
 ];
 let nextInputLabelId = 0;
 
 /**
- * Implements a single-line textbox over generated contenteditable text layers.
+ * Synchronizes generated native inputs with component variants and form state.
  */
 export class FigmaticInputComponent<
   Variants extends Record<keyof Variants, string> = Record<string, string>,
@@ -1054,16 +1046,25 @@ export class FigmaticInputComponent<
 
   readonly #internals = typeof this.attachInternals === "function" ? this.attachInternals() : undefined;
   readonly #layers: EditableLayer[] = [];
-  readonly #fragments = new Map<string, Map<string, HTMLTemplateElement>>();
-  readonly #renderedFragments = new WeakMap<HTMLElement, HTMLTemplateElement>();
   #pendingState = false;
   #labels: HTMLElement[] = [];
   #editedValue: string | undefined;
-  #focusValue: string | undefined;
-  #editedByUser = false;
   #movingFocus = false;
   #formDisabled = false;
-  #selection: [number, number] = [0, 0];
+  #fallbackForm: HTMLFormElement | null = null;
+  readonly #resetFromForm = (event: Event): void => {
+    queueMicrotask(() => {
+      if (!event.defaultPrevented && this.isConnected && this.form === event.target) this.formResetCallback();
+    });
+  };
+
+  /**
+   * Returns the native input for the current variant after the template mounts.
+   * @returns {HTMLInputElement | undefined} The active input element.
+   */
+  protected get nativeInput(): HTMLInputElement | undefined {
+    return this.#activeLayer()?.editor;
+  }
 
   /**
    * Returns the current text, including edits shared by all variant layers.
@@ -1081,8 +1082,6 @@ export class FigmaticInputComponent<
    */
   set value(value: string) {
     this.#editedValue = this.#singleLine(value);
-    this.#editedByUser = false;
-    if (this.#focusValue !== undefined) this.#focusValue = this.#editedValue;
     this.#refresh();
   }
 
@@ -1114,11 +1113,11 @@ export class FigmaticInputComponent<
   get placeholder(): string {
     const variant = String(this.selectedVariantIndex);
     const layer = this.#layerForVariant(variant);
-    return this.getAttribute("placeholder") ?? (layer ? this.#hint(layer, variant) : "");
+    return this.getAttribute("placeholder") ?? (layer ? this.#readBinding(layer.hint, variant) : "");
   }
 
   /**
-   * Overrides the hint rendered by the placeholder layer.
+   * Sets the hint shown by the native input.
    *
    * @param {string} value The new hint.
    */
@@ -1204,148 +1203,9 @@ export class FigmaticInputComponent<
    * @returns {HTMLFormElement | null} The owning form, if present.
    */
   get form(): HTMLFormElement | null {
-    return this.#internals?.form ?? this.closest("form");
-  }
-
-  /**
-   * Focuses the active editable text layer.
-   *
-   * @param {FocusOptions} [options] Browser focus options.
-   * @returns {void}
-   */
-  override focus(options?: FocusOptions): void {
-    if (!this.#isDisabled()) this.#activeLayer()?.editor.focus(options);
-  }
-
-  /**
-   * Blurs the owned editor when it has focus.
-   *
-   * @returns {void}
-   */
-  override blur(): void {
-    this.#focusedLayer()?.editor.blur();
-  }
-
-  /**
-   * Selects all of the current text.
-   *
-   * @returns {void}
-   */
-  select(): void {
-    this.setSelectionRange(0, this.value.length);
-  }
-
-  /**
-   * Gets the start of the current selection.
-   *
-   * @returns {number} The selection start or caret offset.
-   */
-  get selectionStart(): number {
-    return this.#readSelection()[0];
-  }
-
-  /**
-   * Moves the start of the current selection.
-   *
-   * @param {number} value The desired start offset.
-   */
-  set selectionStart(value: number) {
-    this.setSelectionRange(value, Math.max(value, this.selectionEnd));
-  }
-
-  /**
-   * Gets the end of the current selection.
-   *
-   * @returns {number} The selection end or caret offset.
-   */
-  get selectionEnd(): number {
-    return this.#readSelection()[1];
-  }
-
-  /**
-   * Moves the end of the current selection.
-   *
-   * @param {number} value The desired end offset.
-   */
-  set selectionEnd(value: number) {
-    this.setSelectionRange(Math.min(value, this.selectionStart), value);
-  }
-
-  /**
-   * Sets the text selection using character offsets through the authored spans.
-   *
-   * @param {number} start The selection start.
-   * @param {number} end The selection end.
-   * @returns {void}
-   */
-  setSelectionRange(start: number, end: number): void {
-    const editor = this.#activeLayer()?.editor;
-    const length = this.value.length;
-    const to = Math.max(0, Math.min(end, length));
-    const from = Math.max(0, Math.min(start, to));
-    this.#selection = [from, to];
-    const selection = this.ownerDocument.getSelection();
-    if (!editor || !selection) return;
-
-    const first = this.#textPoint(editor, from);
-    const last = this.#textPoint(editor, to);
-    const range = this.ownerDocument.createRange();
-    range.setStart(first.node, first.offset);
-    range.setEnd(last.node, last.offset);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-
-  /**
-   * Replaces a range of text and places the caret according to the requested mode.
-   *
-   * @param {string} replacement The replacement text.
-   * @param {number} [start] The range start, defaulting to the current selection.
-   * @param {number} [end] The range end, defaulting to the current selection.
-   * @param {"select" | "start" | "end" | "preserve"} [selectionMode] The resulting selection behavior.
-   * @returns {void}
-   */
-  setRangeText(
-    replacement: string,
-    start = this.selectionStart,
-    end = this.selectionEnd,
-    selectionMode: "select" | "start" | "end" | "preserve" = "preserve",
-  ): void {
-    if (start > end) throw new DOMException("The start exceeds the end of the range.", "IndexSizeError");
-    const current = this.value;
-    const from = Math.max(0, Math.min(start, current.length));
-    const to = Math.max(from, Math.min(end, current.length));
-    const text = this.#singleLine(replacement);
-    const [selectionStart, selectionEnd] = this.#readSelection();
-    const caret = from + text.length;
-    this.value = current.slice(0, from) + text + current.slice(to);
-    if (selectionMode === "select") this.setSelectionRange(from, caret);
-    else if (selectionMode === "start") this.setSelectionRange(from, from);
-    else if (selectionMode === "end") this.setSelectionRange(caret, caret);
-    else {
-      const delta = caret - to;
-      const previousStart = selectionStart > to ? selectionStart + delta : Math.min(selectionStart, from);
-      const previousEnd = selectionEnd > to ? selectionEnd + delta : selectionEnd > from ? caret : selectionEnd;
-      this.setSelectionRange(previousStart, previousEnd);
-    }
-  }
-
-  /**
-   * Tests whether the field meets its required constraint.
-   *
-   * @returns {boolean} Whether the value is valid.
-   */
-  checkValidity(): boolean {
-    return this.#internals?.checkValidity() ?? !this.#valueMissing();
-  }
-
-  /**
-   * Reports the field's validation result.
-   *
-   * @returns {boolean} Whether the value is valid.
-   */
-  reportValidity(): boolean {
-    return this.#internals?.reportValidity() ?? this.checkValidity();
+    if (this.#internals) return this.#internals.form;
+    const input = this.nativeInput;
+    return input ? input.form : this.closest("form");
   }
 
   /**
@@ -1359,6 +1219,14 @@ export class FigmaticInputComponent<
   }
 
   /**
+   * Detaches the reset listener used in environments without form-associated custom elements.
+   * @returns {void}
+   */
+  disconnectedCallback(): void {
+    this.#listenForFallbackReset(null);
+  }
+
+  /**
    * Synchronizes textbox state after reflected attributes change.
    *
    * @param {string} name The changed attribute name.
@@ -1367,8 +1235,9 @@ export class FigmaticInputComponent<
    * @returns {void}
    */
   override attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    const focused = this.#focusedLayer()?.editor;
     super.attributeChangedCallback(name, previous, value);
-    if (previous !== value) this.#refresh();
+    if (previous !== value) this.#refresh(undefined, focused);
   }
 
   /**
@@ -1380,8 +1249,9 @@ export class FigmaticInputComponent<
    * @returns {void}
    */
   override setVariant<Type extends Name<Variants>>(type: Type, values: readonly Variants[Type][]): void {
+    const focused = this.#focusedLayer()?.editor;
     super.setVariant(type, values);
-    this.#refresh();
+    this.#refresh(undefined, focused);
   }
 
   /**
@@ -1402,8 +1272,6 @@ export class FigmaticInputComponent<
    */
   formResetCallback(): void {
     this.#editedValue = undefined;
-    this.#focusValue = undefined;
-    this.#editedByUser = false;
     this.#refresh();
   }
 
@@ -1440,21 +1308,13 @@ export class FigmaticInputComponent<
       label.id ||= "figmatic-input-label-" + ++nextInputLabelId;
     }
 
-    this.#collectFragments(content);
-    for (const editor of content.querySelectorAll<HTMLElement>(editorMarker)) {
+    for (const editor of content.querySelectorAll<HTMLInputElement>("input" + editorMarker)) {
       if (editor.closest(instanceMarker)) continue;
-      const placeholders = Array.from(editor.parentElement?.children ?? []).filter(
-        (element): element is HTMLElement => element instanceof HTMLElement && element.matches(placeholderMarker),
-      );
       this.#layers.push({
         editor,
-        placeholders: placeholders.map((element) => ({
-          element,
-          binding: this.#binding(element, "placeholder", element.textContent ?? ""),
-        })),
         label: editor.getAttribute("aria-label"),
-        value: this.#binding(editor, "value", editor.textContent ?? ""),
-        hint: { attribute: "", value: editor.getAttribute("aria-placeholder") ?? "" },
+        value: this.#binding(editor, "value", editor.defaultValue),
+        hint: this.#binding(editor, "placeholder", editor.placeholder),
       });
       this.#listen(editor);
     }
@@ -1464,23 +1324,6 @@ export class FigmaticInputComponent<
       // The editor's input listener must capture changes before any state refresh writes to its text.
       if (event === "beforeinput" || event === "input") continue;
       this.addEventListener(event, () => this.#scheduleState(), { capture: true });
-    }
-  }
-
-  /**
-   * Indexes inert text markup by the binding marker and the variants that use it.
-   *
-   * @param {DocumentFragment} content The pending light DOM template clone.
-   * @returns {void}
-   */
-  #collectFragments(content: DocumentFragment): void {
-    for (const fragment of content.querySelectorAll<HTMLTemplateElement>("template[" + inputContentMarker + "]")) {
-      const marker = fragment.getAttribute(inputContentMarker);
-      const active = fragment.getAttribute("data-figma-active");
-      if (!marker || !active || fragment.closest(instanceMarker)) continue;
-      const entries = this.#fragments.get(marker) ?? new Map<string, HTMLTemplateElement>();
-      for (const variant of active.split(/\s+/)) entries.set(variant, fragment);
-      this.#fragments.set(marker, entries);
     }
   }
 
@@ -1501,13 +1344,13 @@ export class FigmaticInputComponent<
   /**
    * Finds the Figmatic data attribute and original value for an editable layer.
    *
-   * @param {HTMLElement | undefined} element The target text layer.
+   * @param {HTMLInputElement} element The input receiving the binding.
    * @param {"value" | "placeholder"} target The kind of editable binding.
    * @param {string} fallback The original content when the layer has no binding.
    * @returns {EditableBinding} The override attribute and authored default.
    */
-  #binding(element: HTMLElement | undefined, target: "value" | "placeholder", fallback: string): EditableBinding {
-    const id = element?.getAttribute("data-figma-text");
+  #binding(element: HTMLInputElement, target: "value" | "placeholder", fallback: string): EditableBinding {
+    const id = element.getAttribute("data-figma-text");
     const { textBindings } = this.constructor as typeof FigmaticInputComponent;
     for (const binding of textBindings) {
       const match = binding.targets.find((candidate) => candidate.target === target && candidate.id === id);
@@ -1526,18 +1369,6 @@ export class FigmaticInputComponent<
   #readBinding(binding: EditableBinding, variant?: string): string {
     const authored = variant === undefined ? undefined : binding.defaults?.[Number(variant)];
     return (binding.attribute ? this.getAttribute(binding.attribute) : undefined) ?? authored ?? binding.value;
-  }
-
-  /**
-   * Resolves the authored hint associated with the current editor.
-   *
-   * @param {EditableLayer} layer The editor and its hint layers.
-   * @param {string} variant The active variant index.
-   * @returns {string} The hint for the current variant.
-   */
-  #hint(layer: EditableLayer, variant: string): string {
-    const placeholder = layer.placeholders.find(({ element }) => this.#isActive(element, variant));
-    return this.#readBinding(placeholder?.binding ?? layer.hint, variant);
   }
 
   /**
@@ -1616,32 +1447,53 @@ export class FigmaticInputComponent<
   }
 
   /**
-   * Synchronizes editable layers, accessibility, and form state.
+   * Synchronizes the active input, its alternate layouts, and the host form state.
    *
-   * @param {HTMLElement} [composing] The editor currently handling an IME composition.
+   * @param {HTMLInputElement} [composing] The input handling an IME composition.
+   * @param {HTMLInputElement} [focused] The input focused before a variant change.
    * @returns {void}
    */
-  #refresh(composing?: HTMLElement): void {
+  #refresh(composing?: HTMLInputElement, focused = this.#focusedLayer()?.editor): void {
     if (this.#layers.length === 0) return;
     const disabled = this.#isDisabled();
+    if (disabled) focused?.blur();
     this.#reflectInputState(disabled);
     this.refreshVariantAttributes();
     const variant = String(this.activeVariantIndex);
+    const active = this.#layerForVariant(variant)?.editor;
     const label = this.#labels.find((candidate) => candidate.textContent?.trim() && this.#isActive(candidate, variant));
-    for (const layer of this.#layers) {
-      this.#updateEditor(layer, variant, label, disabled, composing);
+    const text = this.value;
+    const hint = this.#singleLine(this.placeholder);
+    const defaultValue = this.defaultValue;
+    for (const { editor } of this.#layers) {
+      if (editor !== composing) this.#updateValue(editor, text, defaultValue);
+      if (editor.placeholder !== hint) editor.placeholder = hint;
+      this.#updateEditor(editor, editor === active, disabled || (editor !== active && editor !== focused), label);
     }
-    if (disabled) this.blur();
-    else this.#retainEditorFocus();
+
+    if (!disabled) this.#retainEditorFocus(focused, active);
+    if (focused && focused !== active) focused.disabled = true;
 
     const missing = this.#valueMissing();
-    const anchor = this.#activeLayer()?.editor;
-    this.#internals?.setFormValue(disabled ? null : this.value);
+    this.#internals?.setFormValue(disabled ? null : text);
     this.#internals?.setValidity(
       missing ? { valueMissing: true } : {},
-      missing ? "Please fill out this field." : "",
-      anchor,
+      missing ? active?.validationMessage || "Please fill out this field." : "",
+      active,
     );
+    if (!this.#internals) this.#listenForFallbackReset(this.form);
+  }
+
+  /**
+   * Tracks resets on the form that owns the active fallback input.
+   * @param {HTMLFormElement | null} form The form owning the control.
+   * @returns {void}
+   */
+  #listenForFallbackReset(form: HTMLFormElement | null): void {
+    if (this.#fallbackForm === form) return;
+    this.#fallbackForm?.removeEventListener("reset", this.#resetFromForm);
+    this.#fallbackForm = form;
+    form?.addEventListener("reset", this.#resetFromForm);
   }
 
   /**
@@ -1660,54 +1512,22 @@ export class FigmaticInputComponent<
   }
 
   /**
-   * Applies input state without replacing unchanged authored or live text.
+   * Applies native input attributes and the authored accessible name.
    *
-   * @param {EditableLayer} layer The editor with its authored text and hint.
-   * @param {string} variant The active variant index.
+   * @param {HTMLInputElement} editor The generated native input.
+   * @param {boolean} active Whether the input belongs to the active editor layout.
+   * @param {boolean} disabled Whether this input is unavailable.
    * @param {HTMLElement | undefined} label The currently visible authored label.
-   * @param {boolean} disabled Whether editing and focus are disabled.
-   * @param {HTMLElement | undefined} composing The editor handling composition, if any.
    * @returns {void}
    */
-  #updateEditor(
-    layer: EditableLayer,
-    variant: string,
-    label: HTMLElement | undefined,
-    disabled: boolean,
-    composing: HTMLElement | undefined,
-  ): void {
-    const { editor, placeholders, value } = layer;
-    const active = this.#isActive(editor, variant);
-    const restingVariant = active ? String(this.selectedVariantIndex) : undefined;
-    const text = this.value;
-    const prompt = this.placeholder;
-    if (editor !== composing) {
-      const selection = active && editor === this.ownerDocument.activeElement ? this.#readSelection(editor) : undefined;
-      const changed = this.#writeInputText(
-        editor,
-        text,
-        value,
-        this.#editedValue === undefined ? restingVariant : undefined,
-      );
-      if (changed && selection) this.setSelectionRange(...selection);
-    }
-    if (active) {
-      for (const { element, binding } of placeholders) {
-        if (!this.#isActive(element, variant)) continue;
-        this.#writeInputText(element, prompt, binding, restingVariant);
-        const property = "--figmatic-placeholder-visibility";
-        const visibility = text ? "hidden" : "";
-        if (element.style.getPropertyValue(property) !== visibility) element.style.setProperty(property, visibility);
-      }
-    }
+  #updateEditor(editor: HTMLInputElement, active: boolean, disabled: boolean, label: HTMLElement | undefined): void {
+    editor.disabled = disabled;
+    editor.readOnly = this.readOnly;
+    editor.required = active && this.required;
+    this.#reflect(editor, "tabindex", active && !disabled ? this.getAttribute("tabindex") : "-1");
+    this.#reflect(editor, "name", active && !this.#internals ? this.getAttribute("name") : null);
+    this.#reflect(editor, "form", this.getAttribute("form"));
 
-    editor.toggleAttribute("data-figma-input-empty", !text);
-    this.#reflect(editor, "contenteditable", disabled || this.readOnly ? "false" : "plaintext-only");
-    this.#reflect(editor, "tabindex", disabled ? "-1" : (this.getAttribute("tabindex") ?? "0"));
-    this.#reflect(editor, "aria-placeholder", prompt || null);
-    this.#reflect(editor, "aria-disabled", disabled ? "true" : null);
-    this.#reflect(editor, "aria-readonly", this.readOnly ? "true" : null);
-    this.#reflect(editor, "aria-required", this.required ? "true" : null);
     const explicitLabel = this.getAttribute("aria-label");
     this.#reflect(editor, "aria-label", explicitLabel ?? this.#selectedLabel());
     this.#reflect(
@@ -1721,28 +1541,18 @@ export class FigmaticInputComponent<
   }
 
   /**
-   * Updates editable text with the active authored markup when available.
-   *
-   * @param {HTMLElement} element The stable text layer to update.
-   * @param {string} text The desired value or hint.
-   * @param {EditableBinding} binding The authored defaults behind the text layer.
-   * @param {string} [variant] The variant for authored markup, when no live edit is present.
-   * @returns {boolean} Whether the editor's child nodes changed.
+   * Updates the native value while retaining the browser selection in the focused input.
+   * @param {HTMLInputElement} editor The generated native input.
+   * @param {string} value The live value shared by all layouts.
+   * @param {string} defaultValue The value used for form resets.
+   * @returns {void}
    */
-  #writeInputText(element: HTMLElement, text: string, binding: EditableBinding, variant?: string): boolean {
-    const id = element.getAttribute("data-figma-text");
-    const authored = (variant === undefined ? undefined : binding.defaults?.[Number(variant)]) ?? binding.value;
-    const fragment =
-      id && variant !== undefined && text === authored ? this.#fragments.get(id)?.get(variant) : undefined;
-    if (fragment && (this.#renderedFragments.get(element) !== fragment || element.textContent !== text)) {
-      element.replaceChildren(this.ownerDocument.importNode(fragment.content, true));
-      this.#renderedFragments.set(element, fragment);
-      return true;
-    }
-    if (!fragment) this.#renderedFragments.delete(element);
-    if (element.textContent === text) return false;
-    this.writeTextLayer(element, text, authored);
-    return true;
+  #updateValue(editor: HTMLInputElement, value: string, defaultValue: string): void {
+    const previous = editor.value;
+    const selection = editor === this.ownerDocument.activeElement ? this.#selectionOf(editor) : undefined;
+    if (editor.defaultValue !== defaultValue) editor.defaultValue = defaultValue;
+    if (editor.value !== value) editor.value = value;
+    if (selection && previous !== editor.value) editor.setSelectionRange(...selection);
   }
 
   /**
@@ -1760,141 +1570,53 @@ export class FigmaticInputComponent<
   }
 
   /**
-   * Connects browser editing, single-line handling, and commit events.
-   *
-   * @param {HTMLElement} editor The editable text layer.
+   * Synchronizes the host after the browser edits its native input.
+   * @param {HTMLInputElement} editor The generated native input.
    * @returns {void}
    */
-  #listen(editor: HTMLElement): void {
-    editor.addEventListener("beforeinput", (event) => {
-      if (!event.isComposing && ["insertLineBreak", "insertParagraph"].includes(event.inputType)) {
-        event.preventDefault();
-      }
-    });
-    editor.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.isComposing) return;
-      event.preventDefault();
-      if (!this.#isDisabled()) this.form?.requestSubmit();
-    });
-    editor.addEventListener("paste", (event) => this.#paste(editor, event));
-    editor.addEventListener("input", (event) => {
-      if (this.#isDisabled() || this.readOnly) {
-        this.#refresh();
-        return;
-      }
-      this.#editedByUser = true;
-      this.#editedValue = this.#singleLine(editor.textContent ?? "");
-      this.#focusValue ??= this.defaultValue;
+  #listen(editor: HTMLInputElement): void {
+    const captureEdit = (event: Event): void => {
+      if (!this.#isDisabled() && !this.readOnly) this.#editedValue = editor.value;
       this.#refresh(event instanceof InputEvent && event.isComposing ? editor : undefined);
-    });
-    editor.addEventListener("focus", () => {
-      if (this.#movingFocus) return;
-      this.#focusValue = this.value;
-      this.#editedByUser = false;
-    });
-    editor.addEventListener("blur", () => {
-      if (this.#movingFocus) return;
-      this.#readSelection(editor);
-      if (this.#editedByUser && this.#focusValue !== undefined && this.#focusValue !== this.value) {
-        this.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      this.#focusValue = undefined;
-      this.#editedByUser = false;
-    });
+    };
+    editor.addEventListener("input", captureEdit);
+    editor.addEventListener("change", captureEdit);
   }
 
   /**
-   * Moves focus and the selected range to the active editor when a variant changes.
-   *
+   * Transfers focus and selection if a variant activates a different native input.
+   * @param {HTMLInputElement | undefined} focused The previously focused input.
+   * @param {HTMLInputElement | undefined} editor The active input layout.
    * @returns {void}
    */
-  #retainEditorFocus(): void {
-    if (this.#movingFocus || this.#isDisabled()) return;
-    const focused = this.#focusedLayer()?.editor;
-    if (!focused) return;
-    const editor = this.#activeLayer()?.editor;
-    if (!editor || editor === focused) return;
-
-    const offsets = this.#readSelection(focused);
+  #retainEditorFocus(focused: HTMLInputElement | undefined, editor: HTMLInputElement | undefined): void {
+    if (this.#movingFocus || !focused || !editor || editor === focused) return;
+    const selection = this.#selectionOf(focused);
     this.#movingFocus = true;
     try {
       editor.focus({ preventScroll: true });
-      if (this.ownerDocument.activeElement === editor) this.setSelectionRange(...offsets);
+      if (this.ownerDocument.activeElement === editor) editor.setSelectionRange(...selection);
     } finally {
       this.#movingFocus = false;
     }
   }
 
   /**
-   * Inserts a multiline paste as plain text with newline characters removed.
-   *
-   * @param {HTMLElement} editor The editor handling the paste.
-   * @param {ClipboardEvent} event The browser paste event.
-   * @returns {void}
+   * Reads the current browser selection for an input that may be replaced by a variant.
+   * @param {HTMLInputElement} editor The native input.
+   * @returns {[number, number, ("forward" | "backward" | "none")]} Selection offsets and direction.
    */
-  #paste(editor: HTMLElement, event: ClipboardEvent): void {
-    const text = event.clipboardData?.getData("text/plain");
-    if (!text || text === this.#singleLine(text)) return;
-    event.preventDefault();
-    if (this.#isDisabled() || this.readOnly) return;
-    const initialValue = this.#focusValue ?? this.value;
-    this.setRangeText(text, this.selectionStart, this.selectionEnd, "end");
-    this.#focusValue = initialValue;
-    editor.dispatchEvent(
-      new InputEvent("input", {
-        inputType: "insertFromPaste",
-        data: this.#singleLine(text),
-        bubbles: true,
-        composed: true,
-      }),
-    );
+  #selectionOf(editor: HTMLInputElement): [number, number, "forward" | "backward" | "none"] {
+    return [editor.selectionStart ?? 0, editor.selectionEnd ?? 0, editor.selectionDirection ?? "none"];
   }
 
   /**
-   * Strips newline characters as a single-line text input does.
+   * Normalizes a value or placeholder to a single line.
    *
-   * @param {string} value Raw text from markup, code, or the editor.
+   * @param {string} value Raw text from markup or code.
    * @returns {string} Single-line text.
    */
   #singleLine(value: string): string {
     return String(value ?? "").replace(/[\r\n]/g, "");
-  }
-
-  /**
-   * Locates a plain-text offset within an editor's styled child spans.
-   *
-   * @param {HTMLElement} editor The editor containing the text.
-   * @param {number} offset The plain-text offset.
-   * @returns {{ node: Node, offset: number }} A DOM range boundary.
-   */
-  #textPoint(editor: HTMLElement, offset: number): { node: Node; offset: number } {
-    const walker = this.ownerDocument.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const length = node.textContent?.length ?? 0;
-      if (offset <= length) return { node, offset };
-      offset -= length;
-    }
-    return { node: editor, offset: editor.childNodes.length };
-  }
-
-  /**
-   * Reads text offsets from the browser selection and retains them after blur.
-   *
-   * @param {HTMLElement} [editor] The editor whose selection should be read.
-   * @returns {[number, number]} The saved start and end offsets.
-   */
-  #readSelection(editor = this.#activeLayer()?.editor): [number, number] {
-    const selection = this.ownerDocument.getSelection();
-    if (!editor || !selection?.rangeCount) return this.#selection;
-    const range = selection.getRangeAt(0);
-    if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return this.#selection;
-
-    const start = this.ownerDocument.createRange();
-    start.selectNodeContents(editor);
-    start.setEnd(range.startContainer, range.startOffset);
-    const end = start.cloneRange();
-    end.setEnd(range.endContainer, range.endOffset);
-    this.#selection = [start.toString().length, end.toString().length];
-    return this.#selection;
   }
 }

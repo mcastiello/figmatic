@@ -294,7 +294,8 @@ function formatSample(component, { id, value, runs }) {
   if (!runs && !previous) return;
 
   const layer = previous && component.contains(previous.layer) ? previous.layer : findSampleLayer(component, id);
-  if (!layer || layer.textContent !== value || layer.ownerDocument.activeElement === layer) return;
+  if (!layer || layer.localName === "input") return;
+  if (layer.textContent !== value || layer.ownerDocument.activeElement === layer) return;
   if (previous?.runs === runs && previous?.firstChild === layer.firstChild) return;
 
   const formatted = current ?? new Map();

@@ -139,6 +139,7 @@ export class ComponentModuleParser {
             : []),
         ],
         [HtmlCode.Defaults]: variants.defaults,
+        [HtmlCode.InputMethods]: template.hasInput ? [this.#inputAccessor()] : [],
         [HtmlCode.TextMethods]: fields.flatMap(({ property, binding }) =>
           TextParser.sourceAccessors(property, binding.attribute),
         ),
@@ -647,6 +648,21 @@ export type ${names.childMap} = {
       "    },",
     ]);
     return ["  protected static override readonly instanceAttributes = {", ...rows, "  } as const;"];
+  }
+
+  /**
+   * Exposes the native input on generated components that own one.
+   * @returns {string} The generated public input accessor.
+   */
+  #inputAccessor(): string {
+    return /* language=TypeScript */ `
+  /**
+   * Returns the active native input once the component mounts.
+   * @returns {globalThis.HTMLInputElement | undefined} The current native input.
+   */
+  get input(): globalThis.HTMLInputElement | undefined {
+    return this.nativeInput;
+  }`;
   }
 
   /**

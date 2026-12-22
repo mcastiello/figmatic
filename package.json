@@ -60,7 +60,7 @@
       "^@mcastiello/figmatic$": "<rootDir>/packages/figmatic/src/index.ts",
       "^@mcastiello/figmatic-html-plugin$": "<rootDir>/packages/plugins/html/src/index.ts"
     },
-    "testEnvironment": "jsdom",
+    "testEnvironment": "<rootDir>/jest.environment.mjs",
     "collectCoverageFrom": [
       "packages/*/src/**/*.ts",
       "packages/plugins/*/src/**/*.ts",

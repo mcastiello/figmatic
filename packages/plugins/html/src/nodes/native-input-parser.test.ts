@@ -65,7 +65,7 @@ test("preserves the styled placeholder and gives the original field a plain-text
       key: "placeholder",
       tag: "span",
       attributes: { "data-figma-modes": "theme-dark" },
-      styles: { width: "7rem", color: "#999999", opacity: "0.5" },
+      styles: { width: "7rem", color: "#999999", opacity: "0.5", "text-align": "center", "align-content": "center" },
       content: "Enter an amount",
       text: { label: "Placeholder", value: "Enter an amount", target: "text", nodeId: placeholder.id },
       textRuns: [{ length: 5, styles: { "font-weight": "700" } }],
@@ -73,7 +73,7 @@ test("preserves the styled placeholder and gives the original field a plain-text
     },
     (layer): Record<string, string> =>
       layer === typography
-        ? { color: "#111111", "font-size": "1rem", width: "20rem" }
+        ? { color: "#111111", "font-size": "1rem", width: "20rem", "text-align": "left" }
         : { color: "#555555", "font-size": "0.875rem", opacity: "0.8" },
   );
 
@@ -81,36 +81,29 @@ test("preserves the styled placeholder and gives the original field a plain-text
   expect(layers.value).toBeUndefined();
   expect(input).toMatchObject({
     key: "placeholder",
-    tag: "span",
-    attributes: { "data-figma-modes": "theme-dark" },
-    styles: { width: "7rem", color: "#999999" },
-  });
-  const [field] = input.children;
-  expect(field.attributes).toEqual({ "data-figma-input-field": "" });
-  const [editor, hint] = field.children;
-  expect(editor).toMatchObject({
-    tag: "span",
-    attributes: {
-      "data-figma-input": "",
-      contenteditable: "plaintext-only",
-      role: "textbox",
-      "aria-multiline": "false",
+    tag: "input",
+    attributes: { type: "text", "data-figma-input": "", "data-figma-modes": "theme-dark" },
+    styles: {
+      appearance: "none",
+      width: "7rem",
+      color: "#111111",
+      "font-size": "1rem",
+      "text-align": "left",
+      "align-content": "center",
     },
-    styles: { color: "#111111", "font-size": "1rem" },
+    placeholderStyles: { color: "#999999", opacity: "0.5" },
+    placeholderShownStyles: { "text-align": "center" },
     text: { value: "", target: "value" },
+    placeholderText: { label: "Placeholder", value: "Enter an amount", target: "placeholder", nodeId: "placeholder" },
+    content: "",
+    children: [],
   });
-  expect(editor.styles.width).toBeUndefined();
   expect(input.styles.opacity).toBeUndefined();
-  expect(hint).toMatchObject({
-    tag: "span",
-    attributes: { "data-figma-placeholder": "", "aria-hidden": "true" },
-    styles: { opacity: "0.5", visibility: "var(--figmatic-placeholder-visibility, visible)" },
-    text: { label: "Placeholder", value: "Enter an amount", target: "placeholder", nodeId: "placeholder" },
-    textRuns: [{ length: 5, styles: { "font-weight": "700" } }],
-  });
+  expect(input.attributes.contenteditable).toBeUndefined();
+  expect(input.textRuns).toBeUndefined();
 });
 
-test("keeps the original markup and text runs when an authored value is editable", () => {
+test("preserves dimensions and typography for a wide or content-sized native editor", () => {
   const layer = {
     key: "value",
     tag: "span",
@@ -126,13 +119,16 @@ test("keeps the original markup and text runs when an authored value is editable
 
   expect(editor).toMatchObject({
     key: layer.key,
-    tag: layer.tag,
-    styles: layer.styles,
-    content: layer.content,
+    tag: "input",
+    styles: { ...layer.styles, "field-sizing": "content" },
+    content: "",
     text: { ...layer.text, target: "value" },
-    textRuns: layer.textRuns,
-    attributes: { "data-figma-text-style": "type-style" },
+    attributes: { type: "text", "data-figma-input": "", "data-figma-text-style": "type-style" },
   });
   expect(editor.attributes["aria-label"]).toBeUndefined();
   expect(editor.attributes["aria-placeholder"]).toBeUndefined();
+  expect(editor.textRuns).toBeUndefined();
+  const empty = NativeInputParser.renderEmpty({});
+  expect(empty).toMatchObject({ tag: "input", styles: { width: "100%", "min-height": "1lh" }, children: [] });
+  expect(empty.styles["field-sizing"]).toBeUndefined();
 });
