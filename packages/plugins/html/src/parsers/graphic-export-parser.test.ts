@@ -84,6 +84,37 @@ test("restores theme references for named SVG paints emitted by Figma", () => {
   }
 });
 
+test("matches explicit and default SVG fills with their visible Figma paints", () => {
+  const paint = { type: PaintType.Solid, color: new ColorValue({ r: 1, g: 0, b: 0 }) };
+  const black = { type: PaintType.Solid, color: new ColorValue({ r: 0, g: 0, b: 0 }) };
+  const sourceLayer = {
+    id: "colored-icon",
+    type: NodeType.Vector,
+    name: "Colored icon",
+    definition: {
+      styles: { fill: "accent" },
+      fills: [{ ...paint, visible: false }, { ...paint, opacity: 0 }, paint, black],
+    },
+  } as unknown as FigmaNode;
+  const references = new Map([["accent", new Map([["color", "--icon-accent"]])]]);
+  const svg = GraphicExportParser.prepare(
+    '<svg xmlns="http://www.w3.org/2000/svg"><path fill="rgb(255, 0, 0)"/>' +
+      '<path fill="hsl(0, 100%, 50%)"/><path fill="rgba(255, 0, 0, 0.5)"/>' +
+      '<path/><g fill="currentColor"><path/></g></svg>',
+    sourceLayer,
+    references,
+  );
+
+  expect(svg?.children.map(({ attributes }) => attributes.fill)).toEqual([
+    "var(--icon-accent, rgb(255, 0, 0))",
+    "var(--icon-accent, hsl(0, 100%, 50%))",
+    "rgba(255, 0, 0, 0.5)",
+    "var(--icon-accent, #000000)",
+    "currentColor",
+  ]);
+  expect(svg?.children[4].children[0].attributes.fill).toBeUndefined();
+});
+
 test("removes only SVG opacity already supplied by a resolved paint token", () => {
   const black = { r: 0, g: 0, b: 0 };
   const white = { r: 1, g: 1, b: 1 };

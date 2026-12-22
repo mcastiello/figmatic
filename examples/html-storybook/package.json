@@ -2,6 +2,7 @@
   "name": "figmatic-html-storybook-example",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.30.1",
   "type": "module",
   "exports": {
     "./tokens.css": "./dist/components/tokens.css",
@@ -26,10 +27,10 @@
     "clean:components": "node clean.mjs components",
     "clean:generated": "node clean.mjs generated",
     "clean:all": "pnpm run clean && pnpm run clean:components && pnpm run clean:generated",
-    "quality:check": "pnpm --dir ../.. exec eslint --env node --env browser --env es2022 \"examples/html-storybook/*.mjs\" \"examples/html-storybook/.storybook/*.js\"",
+    "quality:check": "pnpm --dir ../.. exec eslint \"examples/html-storybook/*.mjs\" \"examples/html-storybook/.storybook/*.js\"",
     "quality:fix": "pnpm run quality:check --fix",
     "export": "pnpm run clean:generated && node --env-file-if-exists=.env.local export.mjs",
-    "postexport": "pnpm --dir ../.. exec eslint --env browser --env es2022 --fix \"examples/html-storybook/src/generated/**/*.ts\"",
+    "postexport": "pnpm --dir ../.. exec eslint --fix \"examples/html-storybook/src/generated/**/*.ts\"",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --disable-telemetry",
     "storybook:build": "pnpm run clean && storybook build --output-dir dist/storybook --disable-telemetry"
   },
@@ -40,9 +41,9 @@
     "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
-    "@storybook/html-vite": "10.6.7",
+    "@storybook/html-vite": "11.1.0",
     "rolldown": "1.5.1",
-    "storybook": "10.6.7",
-    "vite": "8.0.16"
+    "storybook": "11.1.0",
+    "vite": "8.4.5"
   }
 }

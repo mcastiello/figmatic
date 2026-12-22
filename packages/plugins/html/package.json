@@ -77,8 +77,8 @@
     "rolldown": "1.5.1"
   },
   "dependencies": {
-    "colord": "2.9.3",
+    "colord": "2.14.1",
     "saxes": "6.0.0",
-    "typescript": "~5.7.3"
+    "typescript": "~6.0.3"
   }
 }
