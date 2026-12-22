@@ -658,9 +658,9 @@ export type ${names.childMap} = {
     return /* language=TypeScript */ `
   /**
    * Returns the active native input once the component mounts.
-   * @returns {globalThis.HTMLInputElement | undefined} The current native input.
+   * @returns {HTMLInputElement | undefined} The current native input.
    */
-  get input(): globalThis.HTMLInputElement | undefined {
+  get input(): HTMLInputElement | undefined {
     return this.nativeInput;
   }`;
   }
