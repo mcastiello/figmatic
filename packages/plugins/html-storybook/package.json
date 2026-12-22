@@ -1,6 +1,6 @@
 {
   "name": "@mcastiello/figmatic-html-storybook-plugin",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Storybook export plugin for Figmatic Web Components.",
   "author": "Marco Castiello <marco.castiello@gmail.com>",
   "license": "MIT",

@@ -1,6 +1,6 @@
 {
   "name": "@mcastiello/figmatic-plugin",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Scoped TypeScript bindings for the live Figma Plugin API.",
   "author": "Marco Castiello <marco.castiello@gmail.com>",
   "license": "MIT",
