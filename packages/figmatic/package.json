@@ -1,6 +1,6 @@
 {
   "name": "@mcastiello/figmatic",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Navigate Figma documents and export them through plugins.",
   "author": "Marco Castiello <marco.castiello@gmail.com>",
   "license": "MIT",

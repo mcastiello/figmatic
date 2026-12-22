@@ -1,5 +1,13 @@
 # @mcastiello/figmatic-html-plugin
 
+## 0.1.1
+
+### Patch Changes
+
+- ca054c9: Update Figmatic's event bus and the HTML exporter's color parsing dependency. Preserve published declaration paths with TypeScript 6 and expand regression coverage for SVG paints and Figmatic download progress.
+- Updated dependencies [ca054c9]
+  - @mcastiello/figmatic@0.4.1
+
 ## 0.1.0
 
 ### Minor Changes

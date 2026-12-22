@@ -1,6 +1,6 @@
 {
   "name": "@mcastiello/figmatic-html-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Web Component export plugin for Figmatic.",
   "author": "Marco Castiello <marco.castiello@gmail.com>",
   "license": "MIT",
