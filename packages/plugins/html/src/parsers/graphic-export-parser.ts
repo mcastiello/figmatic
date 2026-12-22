@@ -53,7 +53,7 @@ export class GraphicExportParser {
   /**
    * Collects visible component variants and interior layers with authored export settings.
    * @param {WithColorValues<FigmaFile>} file The selected Figma document.
-   * @param {NeedsLiveMarkup} needsLiveMarkup Checks whether a graphic would flatten interactive content.
+   * @param {NeedsLiveMarkup} needsLiveMarkup Checks whether a graphic would flatten text or interactive content.
    * @returns {GraphicCandidate[]} The graphics to download, in component and layer order.
    */
   static candidates(
@@ -91,7 +91,7 @@ export class GraphicExportParser {
    * @param {FigmaNode} node - The current layer.
    * @param {Map<string, GraphicCandidate>} graphics - Graphics collected across selected components.
    * @param {Set<string>} names Graphic scopes reserved within the current component.
-   * @param {NeedsLiveMarkup} needsLiveMarkup Checks whether a graphic would flatten interactive content.
+   * @param {NeedsLiveMarkup} needsLiveMarkup Checks whether a graphic would flatten text or interactive content.
    * @returns {void}
    */
   private static collectCandidates(

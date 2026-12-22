@@ -2,7 +2,12 @@ import { posix } from "node:path";
 import { Figmatic, FigmaticEvents, FigmaticSeverity, NodeType, StyleType } from "@mcastiello/figmatic";
 import { createHtmlPlugin, matchVariantIndex, type HtmlExportOptions } from "@mcastiello/figmatic-html-plugin";
 import ts from "typescript";
-import { FigmaticComponent, formatVariantAttributeValue, getComponentTag } from "../../html/src/component";
+import {
+  FigmaticComponent,
+  FigmaticInputComponent,
+  formatVariantAttributeValue,
+  getComponentTag,
+} from "../../html/src/component";
 import { createHtmlStorybookPlugin } from "./index";
 
 const runtimeImport = "@mcastiello/figmatic-html-plugin/component";
@@ -30,7 +35,11 @@ function panelVariant(id: string, state: string) {
     name: `State=${state}`,
     type: NodeType.Component,
     children: [
-      text(`${id}-heading`, "Heading", `${state} heading`),
+      {
+        ...text(`${id}-heading`, "Heading", `${state} heading`),
+        characterStyleOverrides: Array.from(state, () => 1),
+        styleOverrideTable: { 1: { fontWeight: 700 } },
+      },
       {
         id: `${id}-details`,
         type: NodeType.Frame,
@@ -121,10 +130,16 @@ async function exportFixture(
   }
 }
 
-function generatedModules(files: Record<string, string>): (entry: string) => Record<string, unknown> {
+function generatedModules(
+  files: Record<string, string>,
+  previewHooks: Record<string, unknown> = {},
+): (entry: string) => Record<string, unknown> {
   const modules = new Map<string, Record<string, unknown>>([
-    [runtimeImport, { FigmaticComponent, formatVariantAttributeValue, getComponentTag, matchVariantIndex }],
-    ["storybook/preview-api", {}],
+    [
+      runtimeImport,
+      { FigmaticComponent, FigmaticInputComponent, formatVariantAttributeValue, getComponentTag, matchVariantIndex },
+    ],
+    ["storybook/preview-api", previewHooks],
     ["../../package.json", buildManifest],
   ]);
   const load = (specifier: string, directory = "."): Record<string, unknown> => {
@@ -144,6 +159,25 @@ function generatedModules(files: Record<string, string>): (entry: string) => Rec
     return exports;
   };
   return load;
+}
+
+function ignoreUnparsedScopedStyles() {
+  const reportError = console.error;
+  return jest.spyOn(console, "error").mockImplementation((error: unknown, ...details: unknown[]) => {
+    // jsdom's stylesheet parser does not support @scope. This test exercises the generated DOM and controls.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "type" in error &&
+      error.type === "css parsing" &&
+      "detail" in error &&
+      typeof error.detail === "string" &&
+      error.detail.startsWith("@scope")
+    ) {
+      return;
+    }
+    reportError(error, ...details);
+  });
 }
 
 test("publishes ordered generation progress for HTML and Storybook output", async () => {
@@ -252,11 +286,18 @@ test("exports paired files by page and resolves child components across pages", 
 
   const load = generatedModules({ ...components, ...stories });
   const story = load(`${tileModule}.stories.js`) as {
-    default: { id: string };
+    default: { id: string; title: string };
     Playground: { render(args: object): FigmaticComponent<object, { Flag: FigmaticComponent }> };
   };
   const flagClass = load(`${flagModule}.js`).SVGFlag;
-  expect(story.default.id).toBe("preview-ui-product-library-country-tile");
+  expect(story.default).toMatchObject({
+    id: "preview-ui-product-library-country-tile",
+    title: "Exportable components/Product Library Country Tile",
+  });
+  expect(load(`${flagModule}.stories.js`).default).toMatchObject({
+    id: "preview-ui-svg-flag",
+    title: "LibraryAssets/SVG Flag",
+  });
   const element = story.Playground.render({});
   document.body.append(element);
   try {
@@ -269,14 +310,48 @@ test("exports paired files by page and resolves child components across pages", 
   }
 });
 
+test("formats component names in Storybook titles without changing page names, paths, or story IDs", async () => {
+  const pageName = "Exportable assets";
+  const cases = [
+    ["Icon/additional-info", "icon-additional-info", "Icon/Additional Info"],
+    ["AnalystRatings", "analyst-ratings", "Analyst Ratings"],
+    ["Icon/alertCircleLine", "icon-alert-circle-line", "Icon/Alert Circle Line"],
+    ["market_data / API /XAUUSDChart", "market-data-api-xauusd-chart", "Market Data/API/XAUUSD Chart"],
+  ];
+  const nodes = cases.map(([name], index) => ({
+    id: "component-" + index,
+    name,
+    type: NodeType.Component,
+    children: [text("caption-" + index, "Caption", "Sample")],
+  }));
+  const data = {
+    ...fixture,
+    document: {
+      ...fixture.document,
+      children: [{ id: "assets", name: pageName, type: NodeType.Canvas, children: nodes }],
+    },
+    components: Object.fromEntries(nodes.map(({ id, name }) => [id, { name, description: "", key: id }])),
+    componentSets: {},
+  };
+  const { components, stories } = await exportFixture(data, "story-title-casing", undefined, [pageName]);
+  const load = generatedModules({ ...components, ...stories });
+  for (const [, stem, title] of cases) {
+    const module = "exportable-assets/" + stem + ".stories.js";
+    const story = load(module);
+    expect(story.default).toMatchObject({ id: "figmatic-" + stem, title: pageName + "/" + title });
+    expect(story.Playground).toBeDefined();
+    expect(story.VisualDefault).toMatchObject({ name: "Visuals/Default" });
+  }
+});
+
 type Panel = FigmaticComponent<{ State: "Idle" | "Focused" }, { Detail: FigmaticComponent }>;
 type Story<Rendered = Panel> = {
-  args: Record<string, string>;
+  args: Record<string, string | boolean>;
   argTypes: Record<
     string,
     { name: string; control: string | { type: string }; options?: string[]; table: { category: string } }
   >;
-  render(args: Record<string, unknown>): Rendered;
+  render(args: Record<string, unknown>, context?: { hooks: object }): Rendered;
 };
 type PanelStories = { default: unknown; Playground: Story; VisualStateIdle: Story; VisualStateFocused: Story };
 
@@ -404,7 +479,12 @@ test("exports one Playground with independent controls for same-named children a
   expect(stories["components/story-panel.stories.js"]).toBeDefined();
   expect(stories["components/story-detail.stories.js"]).toBeDefined();
   expect(stories["components/story-query.stories.js"]).toBeDefined();
-  expect(stories["components/story-panel.stories.js"]).not.toContain("textContent");
+  expect(stories["components/story-panel.stories.js"]).not.toContain("innerHTML");
+  expect(stories["components/story-panel.stories.js"]).toContain("Focused left");
+  expect(components["components/story-panel.ts"]).not.toContain("Idle heading");
+  expect(components["components/story-panel.ts"]).not.toContain("Focused left");
+  expect(components["components/story-detail.ts"]).not.toContain("Design caption");
+  expect(components["components/story-query.ts"]).not.toContain("Search terms");
   const load = generatedModules({ ...components, ...stories });
   const generated = load("./components/story-panel.stories.js") as PanelStories;
   const panelClass = load("./components/story-panel.js").StoryPanel as {
@@ -495,22 +575,7 @@ test("exports one Playground with independent controls for same-named children a
   expect(focused.getAttribute("data-figma-variant-state")).toBe("Focused");
   expect(VisualStateFocused.render({}).getAttribute("data-figma-variant-state")).toBe("Focused");
   expect(focused.getAttribute("data-heading")).toBe(plainText);
-  const reportError = console.error;
-  const consoleError = jest.spyOn(console, "error").mockImplementation((error: unknown, ...details: unknown[]) => {
-    // jsdom's stylesheet parser does not support @scope. This test exercises the generated DOM and controls.
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "type" in error &&
-      error.type === "css parsing" &&
-      "detail" in error &&
-      typeof error.detail === "string" &&
-      error.detail.startsWith("@scope")
-    ) {
-      return;
-    }
-    reportError(error, ...details);
-  });
+  const consoleError = ignoreUnparsedScopedStyles();
   try {
     document.body.append(idle, unedited, focused);
     await Promise.resolve();
@@ -521,15 +586,22 @@ test("exports one Playground with independent controls for same-named children a
     expect(unedited.getAttribute("data-heading")).toBe("Focused heading");
     expect(unedited.querySelector(detailClass.TAG)?.getAttribute("data-caption")).toBe("Focused left");
     const loudDetail = unedited.querySelector<FigmaticComponent>(`${detailClass.TAG}[data-figma-variant-tone="Loud"]`);
-    expect(loudDetail?.getChildInstance("Query")?.querySelector("input")?.placeholder).toBe("Expanded search terms");
+    const loudQuery = loudDetail?.getChildInstance("Query") as FigmaticInputComponent | undefined;
+    expect(loudQuery?.placeholder).toBe("Expanded search terms");
+    expect(loudDetail?.getAttribute("data-caption")).toBe("Loud detail");
     expect(idle.getAttribute("data-heading")).toBe("Idle heading");
+    const styledHeading = idle.querySelector<HTMLElement>(":scope > * > [data-figma-text] > span");
+    expect(styledHeading?.textContent).toBe("Idle");
+    expect(styledHeading?.style.fontWeight).toBe("700");
+    expect(unedited.querySelector(":scope > * > [data-figma-text] > span")?.textContent).toBe("Focused");
+    expect(focused.querySelector(":scope > * > [data-figma-text] > span")).toBeNull();
     expect(idle.textContent).toContain("Idle left");
     expect(idle.textContent).toContain("Idle right");
     expect(focused.textContent).toContain(plainText);
     expect(focused.querySelector("em")).toBeNull();
 
     const [left, right] = focused.querySelectorAll<
-      FigmaticComponent<{ Tone: string }, { Query: FigmaticComponent<{ Mode: string }> }>
+      FigmaticComponent<{ Tone: string }, { Query: FigmaticInputComponent<{ Mode: string }> }>
     >(`${detailClass.TAG}[data-figma-active~="1"], ${detailClass.TAG}:not([data-figma-active])`);
     expect(focused.getChildInstance("Detail")).toBe(left);
     expect(left).toBeInstanceOf(detailClass);
@@ -541,15 +613,18 @@ test("exports one Playground with independent controls for same-named children a
     expect(left.getAttribute("data-figma-instance-id")).not.toBe(right.getAttribute("data-figma-instance-id"));
     expect(left.getAttribute("data-caption")).toBe("");
     expect(right.getAttribute("data-caption")).toBe("Second caption");
-    expect(left.textContent).toBe("");
+    expect(left.querySelector("[data-figma-text]")?.textContent).toBe("");
     expect(right.textContent).toContain("Second caption");
     const leftQuery = left.getChildInstance("Query");
     const rightQuery = right.getChildInstance("Query");
     expect(leftQuery?.getVariant("Mode")).toEqual(["Default"]);
     expect(rightQuery?.getVariant("Mode")).toEqual(["Expanded"]);
-    expect(leftQuery?.querySelector("input")?.placeholder).toBe("Search terms");
-    expect(rightQuery?.querySelector("input")?.placeholder).toBe('New "query"');
-    expect(rightQuery?.querySelector("input")?.value).toBe("");
+    expect(leftQuery?.placeholder).toBe("Search terms");
+    expect(rightQuery?.placeholder).toBe('New "query"');
+    expect(rightQuery?.value).toBe("");
+    const editors = rightQuery?.querySelectorAll('[role="textbox"]');
+    expect(editors).toHaveLength(1);
+    expect(editors?.[0].getAttribute("aria-placeholder")).toBe('New "query"');
   } finally {
     idle.remove();
     unedited.remove();
@@ -629,9 +704,12 @@ test("omits single-option variants and input-value controls while preserving aut
     },
   };
   const { components, stories } = await exportFixture(data, "story-control-filter");
+  expect(stories["components/search-panel.stories.js"]).toContain("Authored search");
+  expect(components["components/search-panel.ts"]).not.toContain("Authored search");
+  expect(components["components/search-field.ts"]).not.toContain("Default search");
   const load = generatedModules({ ...components, ...stories });
-  type SearchField = FigmaticComponent<{ Size: "Large" }>;
-  type SearchPanel = FigmaticComponent<{ Layout: "Wide" }, { Search: SearchField; Hint: FigmaticComponent }>;
+  type SearchField = FigmaticInputComponent<{ Size: "Large" }>;
+  type SearchPanel = FigmaticComponent<{ Layout: "Wide" }, { Search: SearchField; Hint: FigmaticInputComponent }>;
   const { Playground } = load("./components/search-panel.stories.js") as { Playground: Story<SearchPanel> };
   const { Playground: FieldPlayground } = load("./components/search-field.stories.js") as {
     Playground: Story<SearchField>;
@@ -656,12 +734,295 @@ test("omits single-option variants and input-value controls while preserving aut
     expect(view.getVariant("Layout")).toEqual(["Wide"]);
     expect(child?.getVariant("Size")).toEqual(["Large"]);
     expect(view.textContent).toContain("Updated label");
-    expect(view.getChildInstance("Hint")?.querySelector("input")?.placeholder).toBe("Updated placeholder");
-    expect(child?.querySelector("input")?.value).toBe("Authored search");
-    expect(field.querySelector("input")?.value).toBe("Default search");
+    const hint = view.getChildInstance("Hint");
+    expect(hint?.placeholder).toBe("Updated placeholder");
+    expect(hint?.querySelector("[data-figma-placeholder]")?.textContent).toBe("Updated placeholder");
+    expect(child?.value).toBe("Authored search");
+    expect(field.value).toBe("Default search");
+    expect(field.querySelector("[data-figma-input]")?.textContent).toBe("Default search");
+    expect(field.querySelector("input")).toBeNull();
   } finally {
     view.remove();
     field.remove();
+  }
+});
+
+test("applies only the authored boolean Playground states of the root component", async () => {
+  const [page] = fixture.document.children;
+  const fieldVariants = ["Default", "Invalid", "Required", "Readonly", "Hover"].map((state, index) => ({
+    id: `field-${state}`,
+    name: `State=${state}`,
+    type: NodeType.Component,
+    children: [{ ...text(`hint-${state}`, "Placeholder", `${state} hint`), style: { fontSize: 12 + index } }],
+  }));
+  const panelVariants = ["Default", "Disabled", "Hover"].map((state) => ({
+    id: `panel-${state}`,
+    name: `State=${state}`,
+    type: NodeType.Component,
+    children: [{ id: `search-${state}`, name: "Search", type: NodeType.Instance, componentId: fieldVariants[0].id }],
+  }));
+  const sources = [
+    { id: "field-set", name: "Validated Field", description: "Search input", children: fieldVariants },
+    { id: "panel-set", name: "Search Wrapper", description: "", children: panelVariants },
+  ];
+  const data = {
+    ...fixture,
+    document: {
+      ...fixture.document,
+      children: [{ ...page, children: sources.map((source) => ({ ...source, type: NodeType.ComponentSet })) }],
+    },
+    components: Object.fromEntries(
+      sources.flatMap(({ id, description, children }) =>
+        children.map((variant) => [
+          variant.id,
+          { name: variant.name, description, key: variant.id, componentSetId: id },
+        ]),
+      ),
+    ),
+    componentSets: Object.fromEntries(sources.map(({ id, name, description }) => [id, { name, description, key: id }])),
+  };
+  const { components, stories } = await exportFixture(data, "story-root-input-states");
+  const ref = { current: null };
+  const load = generatedModules({ ...components, ...stories }, { useArgs: () => [{}, jest.fn()], useRef: () => ref });
+  const { Playground: field } = load("./components/validated-field.stories.js") as {
+    Playground: Story<FigmaticInputComponent>;
+  };
+  const { Playground: panel } = load("./components/search-wrapper.stories.js") as {
+    Playground: Story<FigmaticComponent>;
+  };
+  const states = { invalid: "Invalid", required: "Required", readonly: "Readonly" };
+  expect(Object.fromEntries(Object.entries(field.args).filter(([, value]) => typeof value === "boolean"))).toEqual({
+    invalid: false,
+    required: false,
+    readonly: false,
+  });
+  for (const [arg, name] of Object.entries(states)) {
+    expect(field.argTypes[arg]).toMatchObject({ name, control: "boolean", table: { category: "Component" } });
+  }
+  expect(field.argTypes).not.toHaveProperty("hover");
+  expect(field.argTypes).not.toHaveProperty("disabled");
+  expect(Object.fromEntries(Object.entries(panel.args).filter(([, value]) => typeof value === "boolean"))).toEqual({
+    disabled: false,
+  });
+  expect(Object.keys(panel.argTypes).filter((arg) => panel.argTypes[arg].control === "boolean")).toEqual(["disabled"]);
+  const { ValidatedFieldStyles } = load("./components/validated-field.js");
+  expect(ValidatedFieldStyles).toContain('[aria-invalid="true"]');
+
+  const context = { hooks: {} };
+  const render = (overrides: Record<string, boolean> = {}) => field.render({ ...field.args, ...overrides }, context);
+  const input = render();
+  const wrapper = panel.render({ ...panel.args, disabled: true, invalid: true, searchInvalid: true });
+  const consoleError = ignoreUnparsedScopedStyles();
+  try {
+    document.body.append(input);
+    await Promise.resolve();
+
+    expect(input.placeholder).toBe("Default hint");
+    expect(components["components/validated-field.ts"]).not.toContain("--figmatic-active-variant");
+    expect(render({ invalid: true })).toBe(input);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.querySelector('[role="textbox"]')?.getAttribute("aria-invalid")).toBe("true");
+    expect(input.checkValidity()).toBe(true);
+
+    render({ required: true, readonly: true, disabled: true });
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(input.required).toBe(true);
+    expect(input.readOnly).toBe(true);
+    expect(input.disabled).toBe(false);
+    expect(input.querySelector('[role="textbox"]')?.getAttribute("contenteditable")).toBe("false");
+
+    render();
+    expect(input.required).toBe(false);
+    expect(input.readOnly).toBe(false);
+    expect(input.disabled).toBe(false);
+    expect(input.placeholder).toBe("Default hint");
+
+    expect(wrapper.hasAttribute("disabled")).toBe(true);
+    expect(wrapper.hasAttribute("aria-invalid")).toBe(false);
+  } finally {
+    input.remove();
+    consoleError.mockRestore();
+  }
+});
+
+test("keeps resting preview copy in CSS states, including nested placement variants", async () => {
+  const fieldVariants = [
+    {
+      id: "sample-default",
+      name: "Mode=Default, State=Default",
+      type: NodeType.Component,
+      children: [
+        text("default-value", "Input Value", "Default value"),
+        text("default-caption", "Caption", "Default caption"),
+      ],
+    },
+    {
+      id: "sample-hover",
+      name: "Mode=Default, State=Hover",
+      type: NodeType.Component,
+      children: [
+        text("hover-value", "Input Value", "Hover value"),
+        text("hover-caption", "Caption", "Hover caption"),
+        text("hover-helper", "Helper", "Hover-only copy"),
+      ],
+    },
+    {
+      id: "sample-compact",
+      name: "Mode=Compact, State=Default",
+      type: NodeType.Component,
+      children: [
+        {
+          id: "compact-editor-frame",
+          name: "Compact Editor",
+          type: NodeType.Frame,
+          children: [text("compact-value", "Input Value", "Compact value")],
+        },
+        text("compact-caption", "Caption", "Compact caption"),
+      ],
+    },
+  ];
+  const sampleField = {
+    id: "sample-field",
+    name: "Sample Field",
+    type: NodeType.ComponentSet,
+    children: fieldVariants,
+  };
+  const panelVariants = ["Default", "Hover", "Active"].map((state, index) => ({
+    id: "panel-" + state,
+    name: "State=" + state,
+    type: NodeType.Component,
+    children: [
+      {
+        id: "field-instance-" + state,
+        name: "Field",
+        type: NodeType.Instance,
+        componentId: fieldVariants[index === 1 ? 2 : 0].id,
+      },
+      ...(index === 2 ? [text("panel-active-helper", "Active Helper", "Authored active copy")] : []),
+    ],
+  }));
+  const samplePanel = {
+    id: "sample-panel",
+    name: "Sample Panel",
+    type: NodeType.ComponentSet,
+    children: panelVariants,
+  };
+  const [page] = fixture.document.children;
+  const data = {
+    ...fixture,
+    document: {
+      ...fixture.document,
+      children: [{ ...page, children: [sampleField, samplePanel] }],
+    },
+    components: Object.fromEntries([
+      ...fieldVariants.map(({ id, name }) => [
+        id,
+        { name, description: "Search input", key: id, componentSetId: sampleField.id },
+      ]),
+      ...panelVariants.map(({ id, name }) => [id, { name, description: "", key: id, componentSetId: samplePanel.id }]),
+    ]),
+    componentSets: {
+      [sampleField.id]: { name: sampleField.name, description: "Search input", key: sampleField.id },
+      [samplePanel.id]: { name: samplePanel.name, description: "", key: samplePanel.id },
+    },
+  };
+  const { components, stories } = await exportFixture(data, "story-preview-live-css");
+  const refs = { current: null };
+  const args: Record<string, unknown> = {};
+  const updateArgs = (updates: Record<string, unknown>) => Object.assign(args, updates);
+  const load = generatedModules(
+    { ...components, ...stories },
+    {
+      useArgs: () => [args, updateArgs],
+      useRef: () => refs,
+    },
+  );
+  type SamplePanel = FigmaticComponent<Record<string, string>, { Field: FigmaticInputComponent<{ Mode: string }> }>;
+  const { Playground, VisualStateHover } = load("./components/sample-panel.stories.js") as {
+    Playground: Story<SamplePanel>;
+    VisualStateHover: Story<SamplePanel>;
+  };
+  expect(stories["components/sample-field.stories.js"]).not.toContain("Hover-only copy");
+  expect(components["components/sample-field.ts"]).not.toContain("--figmatic-active-variant");
+  const panelSource = components["components/sample-panel.ts"];
+  expect(panelSource).toContain("--figmatic-active-variant: 1;");
+  expect(panelSource).not.toContain("--figmatic-active-variant: 2;");
+  const context = { hooks: {} };
+  Object.assign(args, Playground.args);
+  const render = (updates = {}) => Playground.render(Object.assign(args, updates), context);
+  const view = render();
+  const consoleError = ignoreUnparsedScopedStyles();
+  try {
+    document.body.append(view);
+    await Promise.resolve();
+    const field = view.getChildInstance("Field")!;
+    const editor = field.querySelector("[data-figma-input]");
+    render({ activeHelper: "Active preview help" });
+    expect(view.getAttribute("data-active-helper")).toBe("Active preview help");
+    expect(field.value).toBe("Default value");
+    expect(field.getAttribute("data-caption")).toBe("Default caption");
+    expect(field.hasAttribute("data-helper")).toBe(false);
+
+    field.value = "Entered by the user";
+    // Hover changes only the field's CSS. It does not need a runtime row marker.
+    editor?.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    await Promise.resolve();
+    expect(view.getChildInstance("Field")).toBe(field);
+    expect(field.querySelector("[data-figma-input]")).toBe(editor);
+    expect(field.value).toBe("Entered by the user");
+    expect(field.defaultValue).toBe("Default value");
+    expect(field.getAttribute("data-caption")).toBe("Default caption");
+    expect(field.hasAttribute("data-helper")).toBe(false);
+
+    render({ fieldHelper: "Help from Controls" });
+    expect(field.getAttribute("data-helper")).toBe("Help from Controls");
+    // Simulate the parent's scoped CSS marker since its hover changes the child's selected mode.
+    view.style.setProperty("--figmatic-active-variant", "1");
+    editor?.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    await Promise.resolve();
+    expect(field.getVariant("Mode")).toEqual(["Compact"]);
+    expect(field.querySelector("[data-figma-input]")).toBe(editor);
+    expect(field.value).toBe("Entered by the user");
+    expect(field.defaultValue).toBe("Default value");
+    expect(field.getAttribute("data-input-value-2")).toBe("Default value");
+    expect(field.getAttribute("data-caption")).toBe("Default caption");
+    expect(field.getAttribute("data-helper")).toBe("Help from Controls");
+
+    render({ fieldCaption: "Edited caption" });
+    view.style.removeProperty("--figmatic-active-variant");
+    editor?.dispatchEvent(new Event("pointerout", { bubbles: true }));
+    await Promise.resolve();
+    expect(field.getVariant("Mode")).toEqual(["Default"]);
+    expect(field.value).toBe("Entered by the user");
+    expect(field.getAttribute("data-caption")).toBe("Edited caption");
+
+    render({ fieldMode: "Compact", fieldCaption: Playground.args.fieldCaption });
+    expect(field.getVariant("Mode")).toEqual(["Compact"]);
+    expect(field.defaultValue).toBe("Compact value");
+    expect(field.value).toBe("Entered by the user");
+    expect(field.getAttribute("data-caption")).toBe("Compact caption");
+
+    view.style.setProperty("--figmatic-active-variant", "1");
+    editor?.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    await Promise.resolve();
+    expect(field.defaultValue).toBe("Compact value");
+    expect(field.getAttribute("data-caption")).toBe("Compact caption");
+
+    const visual = VisualStateHover.render({});
+    expect(visual.style.getPropertyValue("--figmatic-active-variant")).toBe("1");
+    document.body.append(visual);
+    try {
+      await Promise.resolve();
+      const visualField = visual.getChildInstance("Field");
+      expect(visualField?.getVariant("Mode")).toEqual(["Compact"]);
+      expect(visualField?.value).toBe("Default value");
+      expect(visualField?.getAttribute("data-caption")).toBe("Default caption");
+    } finally {
+      visual.remove();
+    }
+  } finally {
+    view.remove();
+    consoleError.mockRestore();
   }
 });
 
@@ -748,21 +1109,34 @@ test("keeps duplicate component names distinct through HTML, nested instances, a
     expect(story.render(story.args)).toBeInstanceOf(constructors[index]);
     return meta.title;
   });
-  expect(titles[0]).toBe("Components/Duplicate Search");
-  expect(new Set(titles.map((title) => title.toLowerCase().replace(/[^a-z\d]+/g, "-"))).size).toBe(stems.length);
+  expect(titles).toEqual([
+    "Components/Duplicate Search",
+    "Components/Duplicate Search (v1)",
+    "Components/Duplicate Search (v2)",
+    "Components/Duplicate Search (v3)",
+  ]);
 
   const Parent = load("./components/duplicate-search-parent.js").DuplicateSearchParent as typeof FigmaticComponent;
   const container = new Parent();
-  document.body.append(container);
+  const { Playground } = load("./components/duplicate-search-parent.stories.js") as {
+    Playground: Story<FigmaticComponent>;
+  };
+  const story = Playground.render(Playground.args);
+  document.body.append(container, story);
   try {
+    await Promise.resolve();
     for (const [index, name] of instanceNames.entries()) {
       const child = container.getChildInstance(name);
       expect(child).toBeInstanceOf(constructors[index]);
-      expect(child?.textContent).toBe(sources[index].caption);
+      expect(child?.querySelector("[data-figma-text]")?.textContent).toBe("");
       expect(child?.localName).toBe(getComponentTag(`figmatic-${stems[index]}`, buildManifest.version));
+      expect(story.getChildInstance(name)?.querySelector("[data-figma-text]")?.textContent).toBe(
+        sources[index].caption,
+      );
     }
   } finally {
     container.remove();
+    story.remove();
   }
 });
 
@@ -812,7 +1186,11 @@ test("uses configurable defaults and a literal separator in Storybook variant se
     id: `configured-${index}`,
     name,
     type: NodeType.Component,
-    children: [text(`configured-label-${index}`, "Heading", name)],
+    absoluteBoundingBox: { x: 0, y: 0, width: 160 + index * 16, height: 48 },
+    children: [
+      { ...text(`configured-label-${index}`, "Heading", name), style: { fontSize: 12 + index } },
+      ...(index === 2 ? [text("configured-help", "Helper", "Authored CSS-only copy")] : []),
+    ],
   }));
   const file = {
     document: {
@@ -845,12 +1223,44 @@ test("uses configurable defaults and a literal separator in Storybook variant se
   const interactive = emitted.Playground.render({ ...emitted.Playground.args, mode: "Compact, Wide" });
   expect(interactive.getAttribute("data-figma-variant-mode")).toBe("Compact,Wide");
   expect(interactive.hasAttribute("data-figma-variant-state")).toBe(false);
+  expect(interactive.hasAttribute("data-helper")).toBe(false);
+  const edited = emitted.Playground.render({ ...emitted.Playground.args, helper: "Preview help" });
+  expect(edited.getAttribute("data-helper")).toBe("Preview help");
   expect(combined.render({}).getAttribute("data-figma-variant-mode")).toBe("Compact,Wide");
   const hovered = pseudo.render({});
   expect(hovered.hasAttribute("data-figma-variant-mode")).toBe(false);
   expect(hovered.hasAttribute("data-figma-variant-state")).toBe(false);
-  const visual = hovered.getAttribute("data-figma-visual");
-  expect(visual).not.toBeNull();
-  expect(components["components/configured-story.ts"]).toContain(`[data-figma-visual="${visual}"]`);
-  expect(components["components/configured-story.ts"]).toContain(".fv1:active:hover");
+  const production = components["components/configured-story.ts"];
+  expect(production).toMatch(/\.v[0-9]+:active:hover/);
+  expect(production).not.toContain("data-figma-visual");
+  expect(production).not.toContain("data-figma-story-variant");
+  expect(production).not.toContain("--figmatic-active-variant");
+  expect(hovered.getAttribute("data-figma-story-variant")).toBe("2");
+  expect(hovered.style.getPropertyValue("--figmatic-active-variant")).toBe("");
+  expect(hovered.style.width).toBe("12rem");
+  expect(hovered.style.height).toBe("3rem");
+  expect(interactive.hasAttribute("data-figma-story-variant")).toBe(false);
+  const visualStyles = document.head.querySelectorAll(`style[data-figma-story-styles="${hovered.localName}"]`);
+  expect(visualStyles).toHaveLength(1);
+  const styles = visualStyles[0];
+  expect(styles.textContent).toContain(`@scope (${hovered.localName}[data-figma-story-variant])`);
+  expect(styles.textContent).toContain('[data-figma-story-variant="2"]');
+  expect(styles.textContent).not.toContain("__FIGMATIC_STORY_HOST__");
+
+  hovered.classList.add("custom-preview", "visible", "v12-note");
+  const consoleError = ignoreUnparsedScopedStyles();
+  try {
+    document.body.append(hovered, interactive);
+    await Promise.resolve();
+    const fields = [...hovered.querySelectorAll("[data-figma-text]")];
+    expect(fields.map(({ textContent }) => textContent)).toEqual(["Mode=Rest, State=Rest", ""]);
+    expect([...hovered.classList]).toEqual(["custom-preview", "visible", "v12-note"]);
+    expect(interactive.className).toContain("variant-");
+    expect([...interactive.classList]).toContainEqual(expect.stringMatching(/^v[0-9]+$/));
+  } finally {
+    hovered.remove();
+    interactive.remove();
+    styles.remove();
+    consoleError.mockRestore();
+  }
 });

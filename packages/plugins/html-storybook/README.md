@@ -80,11 +80,15 @@ Playground controls update the attributes used by the generated component. A var
 
 The main component's controls appear first. Each direct child instance has one section for its variants and the text in its subtree. Nested text controls include the relative instance path, such as `Price Box / Amount`. Nested variants follow their authored selections. Direct child variants follow the active parent variant until you select a value for that instance. Their initial values come from the authored instance selections and the component's defaults for any unset type.
 
-Text controls start with the authored text and placeholders. Edit native input values directly in the preview. Playground reuses the mounted component when controls change, so native inputs keep their focus and entered values through unrelated changes.
+The **Component** section shows Invalid, Required, Readonly, and Disabled toggles when the root component has an authored variant for the corresponding CSS state. Turning one on sets `aria-invalid="true"`, `required`, `readonly`, or `disabled` on the preview's root element. Turning it off removes the attribute. Invalid previews the accessible invalid state independently of form validation.
 
-Each Visuals story captures one authored variant of the main component with the authored child selections and text. It uses the Figma variant's dimensions and can capture CSS pseudo-states without moving the pointer. The Playground keeps responsive and intrinsic sizing. Chromatic skips Playground snapshots, and Visuals have Controls disabled.
+Storybook stores the Figma sample copy in the generated stories and applies it to the exported component and its child instances through their text attributes. The Playground and Visuals keep the resting variant's copy when CSS interaction states change the appearance. Changing an ordinary variant updates its sample copy, and text edits in Controls override it. Text that only appears in a CSS state starts empty and its control can supply a value. Authored text keeps its mixed character styles in the preview. Edited copy uses the layer's base text style. Input fields receive their authored starting values and can be edited directly in the preview. Playground reuses the mounted component when controls change, so focused editors keep their selection and value through unrelated changes.
+
+Each Visuals story captures one authored variant of the main component with the authored child selections and text. It uses the Figma variant's dimensions and a Storybook-only stylesheet to capture CSS pseudo-states without moving the pointer. The Playground keeps responsive and intrinsic sizing. Chromatic skips Playground snapshots, and Visuals have Controls disabled.
 
 ## Generated story example
+
+Story titles keep the authored Figma page name and format each component path segment as spaced, capitalized words. For example, `Exportable assets/Icon/alertCircleLine` appears as `Exportable assets/Icon/Alert Circle Line`. Story IDs and output paths stay stable.
 
 For a `Search Field` on `Exportable components`, Storybook shows these paths.
 

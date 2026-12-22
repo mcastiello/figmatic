@@ -41,10 +41,21 @@ Open the URL printed by Storybook, then choose the Figma page and component in t
 
 The exporter formats log timestamps with Temporal and uses the polyfill on Node.js releases that lack it. [Temporal polyfill](https://github.com/fullcalendar/temporal-polyfill/tree/main/polyfill)
 
+## Build the component package
+
+After exporting, run `pnpm build` from the example directory. Rolldown writes the component ES modules, `.id.json` maps, and their matching TypeScript declarations to `dist/components` with the shared `tokens.css` stylesheet. The package exports resolve components and their typed maps by page and component name. The package's `files` list includes the built directory in npm archives. An export that includes `account-overview/balance.ts` can be imported as follows.
+
+```js
+import { Balance } from "figmatic-html-storybook-example/account-overview/balance";
+import "figmatic-html-storybook-example/tokens.css";
+```
+
+For direct access to compact names or authored enum labels, import the component's map from `figmatic-html-storybook-example/account-overview/balance.id.json`. See the [component build guide](../../packages/plugins/html/BUILD.md) for the map format and package setup.
+
 ## Rebuild or clean the example
 
 Re-run `pnpm export` after changing the file, pages, variant configuration, tag prefix, or theme collection. The command cleans `src/generated`, writes the new export, and lints the generated TypeScript. Rebuild the workspace packages before re-exporting if you change the exporters.
 
 To update the export while preserving unrelated files in `src/generated`, run `node --env-file-if-exists=.env.local export.mjs` directly.
 
-To bundle a static preview, run `pnpm storybook:build`. It writes to `dist/storybook`. Use `pnpm clean` to clear the preview build, `pnpm clean:generated` to clear generated files, or `pnpm clean:all` to clear both.
+To bundle a static preview, run `pnpm storybook:build`. It writes to `dist/storybook`. Use `pnpm clean` to clear the preview build, `pnpm clean:components` to clear the built component package, `pnpm clean:generated` to clear generated files, or `pnpm clean:all` to clear all three.

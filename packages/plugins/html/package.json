@@ -7,7 +7,8 @@
   "type": "commonjs",
   "source": [
     "src/index.ts",
-    "src/component.ts"
+    "src/component.ts",
+    "src/rolldown.ts"
   ],
   "main": "dist/index.cjs",
   "cjs:main": "dist/index.cjs",
@@ -25,12 +26,21 @@
       "require": "./dist/component.cjs",
       "import": "./dist/component.modern.mjs",
       "default": "./dist/component.modern.mjs"
+    },
+    "./rolldown": {
+      "types": "./dist/plugins/html/src/rolldown.d.ts",
+      "require": "./dist/rolldown.cjs",
+      "import": "./dist/rolldown.modern.mjs",
+      "default": "./dist/rolldown.modern.mjs"
     }
   },
   "typesVersions": {
     "*": {
       "component": [
         "dist/plugins/html/src/component.d.ts"
+      ],
+      "rolldown": [
+        "dist/plugins/html/src/rolldown.d.ts"
       ]
     }
   },
@@ -47,20 +57,28 @@
   },
   "scripts": {
     "clean": "rimraf dist",
-    "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --target node --tsconfig tsconfig.build.json",
+    "compile": "rolldown --config ../../../rolldown.config.mjs --configLoader native && tsc --project tsconfig.build.json --emitDeclarationOnly",
     "build": "pnpm clean && pnpm compile",
     "quality:check": "eslint \"src/**/*.ts\"",
     "quality:fix": "pnpm run quality:check --fix",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@mcastiello/figmatic": "workspace:^"
+    "@mcastiello/figmatic": "workspace:^",
+    "rolldown": "^1.5.1"
+  },
+  "peerDependenciesMeta": {
+    "rolldown": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@mcastiello/figmatic": "workspace:^"
+    "@mcastiello/figmatic": "workspace:^",
+    "rolldown": "1.5.1"
   },
   "dependencies": {
     "colord": "2.9.3",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "typescript": "~5.7.3"
   }
 }

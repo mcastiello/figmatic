@@ -240,7 +240,6 @@ describe("generateStories", () => {
         detail.setAttribute("data-figma-instance-id", "detail");
         const caption = document.createElement("span");
         caption.setAttribute("data-figma-instance-id", "nested");
-        caption.setAttribute("data-label", captionText.value);
         const input = document.createElement("input");
         input.value = "Original value";
         detail.append(caption, input);
@@ -390,8 +389,8 @@ describe("generateStories", () => {
       expect(canvas.getAttribute("data-figma-modes")).toBe("theme-set-dark");
       expect(canvas.firstElementChild?.localName).toBe("figmatic-painted-button-v1");
       expect(canvas.firstElementChild?.getAttribute("data-figma-modes")).toBe("theme-variant-light");
-      expect(canvas.firstElementChild?.getAttribute("data-figma-visual")).toBe("1");
-      expect(stories.Playground.render({}).firstElementChild?.hasAttribute("data-figma-visual")).toBe(false);
+      expect(canvas.firstElementChild?.getAttribute("data-figma-story-variant")).toBe("1");
+      expect(stories.Playground.render({}).firstElementChild?.hasAttribute("data-figma-story-variant")).toBe(false);
       expect(setProperty).toHaveBeenCalledWith("background-color", backgroundColor);
       expect(setProperty).toHaveBeenCalledWith("background-image", backgroundImage);
       expect(document.body.getAttribute("style")).toBe(bodyStyle);

@@ -20,6 +20,7 @@ import { getPaintStyle } from "../utils/styles";
 import { matchVariantIndex } from "../utils/variant-selection";
 import type { ComponentRegistry } from "../component-registry";
 import { resolveImageFills } from "../utils/image-fills";
+import { instanceStyleCss } from "../utils/instance-style-css";
 import { styleTokenReference } from "../utils/style-tokens";
 import { NodeParser } from "../nodes/node-parser";
 import { tokenModes } from "../utils/tokens";
@@ -53,8 +54,10 @@ export class ComponentDescriptionParser {
   parse(source: ComponentSource): HtmlComponentDescription {
     const component = this.registry.prepare(source, this.getParsedNode);
     const { target } = component;
+    const pseudoClasses = [...new Set(component.templates.flatMap((variant) => variant.pseudoClasses))];
     const stories = new Map<string, StoryComponent>();
     this.#describePlayground(component, stories);
+    const visualCss = this.#visualCss(component);
     return {
       name: source.definition.name,
       ...(target.pageName ? { pageName: target.pageName } : {}),
@@ -63,10 +66,31 @@ export class ComponentDescriptionParser {
       module: target.module,
       className: target.className,
       tagName: target.tag,
+      ...(pseudoClasses.length ? { pseudoClasses } : {}),
       variantAttributes: Object.fromEntries(component.variantAttributes),
+      ...(visualCss ? { visualCss } : {}),
       ...this.#describeSetBackground(source.definition.nodeId),
       variants: component.templates.map((variant, index) => this.#describeVariant(component, variant, index)),
     };
+  }
+
+  /**
+   * Renders extra selectors for authored CSS states in Visuals stories.
+   * @param {PreparedComponent} component Parsed component template and variant conditions.
+   * @returns {string | undefined} Override stylesheet used only by Storybook.
+   */
+  #visualCss(component: PreparedComponent): string | undefined {
+    if (!component.visualSelectors) return;
+    const css = instanceStyleCss(
+      "__FIGMATIC_STORY_HOST__",
+      component.template.visualCss ?? "",
+      component.templates.map(({ element }) => element),
+      this.registry.instanceStyles,
+      component.template.instances,
+      component.visualSelectors,
+      "__FIGMATIC_STORY_TAG__",
+    );
+    return resolveImageFills(css, this.registry.imageFills);
   }
 
   /**
@@ -138,20 +162,28 @@ export class ComponentDescriptionParser {
       defaults: Object.fromEntries(prepared.defaults),
       choices: Object.fromEntries(Array.from(prepared.dimensions, ([type, values]) => [type, [...values]])),
       variantAttributes: Object.fromEntries(prepared.variantAttributes),
+      ...(prepared.template.tracksVariantState ? { interactive: true } : {}),
       variants,
     });
     prepared.template.instances.forEach((slots, index) => {
       const instances = this.#describePlaygroundSlots(slots, stories);
-      const texts = prepared.template.texts[index].map(({ id, attribute, label, value, target }) => ({
+      const cssState = prepared.templates[index].pseudoClasses.length > 0;
+      const texts = prepared.template.texts[index].map(({ id, attribute, label, value, target, runs }) => ({
         id,
         attribute,
         label,
-        value,
+        value: cssState ? "" : value,
         target,
+        ...(runs && !cssState ? { runs } : {}),
       }));
       const selections = prepared.plan.options[index];
       const authoredSelections = Object.fromEntries(prepared.templates[index].values);
-      variants.push({ ...(selections ? { selections, authoredSelections } : {}), texts, instances });
+      variants.push({
+        ...(selections ? { selections, authoredSelections } : {}),
+        ...(cssState ? { cssState: true } : {}),
+        texts,
+        instances,
+      });
     });
   }
 
@@ -196,15 +228,18 @@ export class ComponentDescriptionParser {
     const { node, values } = variant;
     const modes = this.#declaredModes(node.parent);
     const dimensions = this.#authoredDimensions(node);
-    const selections =
-      component.plan.options[component.plan.storyBaselines[index]] ??
-      Object.fromEntries([...component.defaults, ...values]);
+    const restingRow = component.plan.storyBaselines[index];
+    const selections = component.plan.options[restingRow] ?? Object.fromEntries([...component.defaults, ...values]);
     return {
       name: component.target.isSet && node.name ? node.name : "Default",
       selections: Object.fromEntries(Object.entries(selections).map(([type, values]) => [type, [...values]])),
-      texts: this.#collectTexts(component, index, { slots: [], names: [], visited: new Set() }),
+      texts: this.#collectTexts(component, restingRow >= 0 ? restingRow : index, {
+        slots: [],
+        names: [],
+        visited: new Set(),
+      }),
       ...(modes ? { modes } : {}),
-      ...(component.selectors ? { visual: index } : {}),
+      ...(component.plan.interactive ? { visual: index } : {}),
       ...dimensions,
     };
   }
@@ -233,7 +268,7 @@ export class ComponentDescriptionParser {
   /**
    * Collects text slots and the applied text overrides for a mounted variant.
    * @param {PreparedComponent} prepared Parsed component model.
-   * @param {number} variant Active variant index.
+   * @param {number} variant Resting variant index.
    * @param {TextContext} context Instance path and parent occurrence.
    * @returns {EditableText[]} Text bindings in template order.
    */
@@ -242,14 +277,21 @@ export class ComponentDescriptionParser {
     if (context.visited.has(key)) return [];
     const visited = new Set(context.visited).add(key);
     const overrides = this.#instanceOverrides(context.parentInstance);
-    const texts = (prepared.template.texts[variant] ?? []).map(({ id, attribute, label, value, target, nodeId }) => ({
-      id,
-      attribute,
-      label: [...context.names, label].join(" / "),
-      value: this.#textValue(nodeId, value, context.parentInstance, overrides),
-      target,
-      ...(context.slots.length ? { instances: context.slots } : {}),
-    }));
+    const cssState = !!prepared.templates[variant]?.pseudoClasses.length;
+    const texts = (prepared.template.texts[variant] ?? []).map(
+      ({ id, attribute, label, value, target, nodeId, runs }) => {
+        const authored = cssState ? "" : this.#textValue(nodeId, value, context.parentInstance, overrides);
+        return {
+          id,
+          attribute,
+          label: [...context.names, label].join(" / "),
+          value: authored,
+          target,
+          ...(runs && !cssState && authored === value ? { runs } : {}),
+          ...(context.slots.length ? { instances: context.slots } : {}),
+        };
+      },
+    );
     for (const { id, nodeId, name } of prepared.template.instances[variant] ?? []) {
       const child = this.#child(nodeId);
       if (!child) continue;
@@ -261,7 +303,7 @@ export class ComponentDescriptionParser {
           slots: [...context.slots, id],
           names: [...context.names, name],
           visited,
-          parentInstance: isTypedNode(override, NodeType.Instance) ? override : child.instance,
+          parentInstance: cssState ? undefined : isTypedNode(override, NodeType.Instance) ? override : child.instance,
         }),
       );
     }

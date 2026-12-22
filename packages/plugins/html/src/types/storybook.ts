@@ -1,8 +1,11 @@
+import type { TextRun } from "./template";
+
 export type EditableText = {
   id: string;
   attribute: string;
   label: string;
   value: string;
+  runs?: readonly TextRun[];
   target: "text" | "placeholder" | "value";
   instances?: string[];
 };
@@ -21,9 +24,11 @@ export type StoryComponent = {
   defaults: StorySelections;
   choices: StorySelections;
   variantAttributes?: Readonly<Record<string, string>>;
+  interactive?: true;
   variants: {
     selections?: StorySelections;
     authoredSelections?: StorySelections;
+    cssState?: true;
     texts: EditableText[];
     instances: StoryInstance[];
   }[];
@@ -37,9 +42,11 @@ export type HtmlComponentDescription = {
   module: string;
   className: string;
   tagName: string;
+  pseudoClasses?: readonly string[];
   variantAttributes?: Readonly<Record<string, string>>;
   background?: Readonly<Record<string, string>>;
   backgroundModes?: string;
+  visualCss?: string;
   variants: {
     name: string;
     selections: StorySelections;

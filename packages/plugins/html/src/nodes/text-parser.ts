@@ -9,7 +9,7 @@ import { styleTokenReference } from "../utils/style-tokens";
 import { visibilityTokenReference } from "../utils/token-names";
 
 type TextRunCode = {
-  content: string;
+  length: number;
   styles: Record<string, string>;
   inheritedStyle?: string;
   color?: string;
@@ -85,8 +85,8 @@ export class TextParser extends NodeParser<NodeType.Text> {
    * @returns {TextRunCode} A run that shared style tokens can finish later.
    */
   private static getTextRun(value: string, override?: TextStyleOverride): TextRunCode {
-    const content = escapeHtml(value).replaceAll("\n", "&#10;");
-    if (!override) return { content, styles: {} };
+    const length = value.length;
+    if (!override) return { length, styles: {} };
 
     const inheritedStyle = override.inheritTextStyleId ?? undefined;
     const style = { ...(inheritedStyle && getNodeTextStyles({ styles: { text: inheritedStyle } })), ...override };
@@ -95,7 +95,7 @@ export class TextParser extends NodeParser<NodeType.Text> {
         ([property]) => this.isTypography(property) && property !== "text-align" && property !== "text-indent",
       ),
     );
-    return { content, styles, inheritedStyle, color: getSolidPaintColor(style.fills) };
+    return { length, styles, inheritedStyle, color: getSolidPaintColor(style.fills) };
   }
 
   /**
@@ -132,7 +132,7 @@ export class TextParser extends NodeParser<NodeType.Text> {
       /* language=TypeScript */ `
   /**
    * Reads this text field.
-   * @returns {string | undefined} Current text or the active variant's authored value.
+   * @returns {string | undefined} Text supplied to this component.
    */
   get ${property}(): string | undefined {
     return this.getTextValue(${attr});
@@ -140,7 +140,7 @@ export class TextParser extends NodeParser<NodeType.Text> {
 
   /**
    * Updates this text field.
-   * @param {string | null | undefined} value Text or an empty override reset.
+   * @param {string | null | undefined} value Localized or dynamic text, or null to clear it.
    * @returns {void}
    */
   set ${property}(value: string | null | undefined) {
@@ -169,8 +169,8 @@ export class TextParser extends NodeParser<NodeType.Text> {
     if (value !== node.content) return;
 
     const runs = readHtmlCode<TextRunCode[]>(parsed, HtmlCode.TextRuns) ?? this.getTextRuns(node);
-    element.textRuns = runs?.map(({ content, styles, inheritedStyle, color }) => ({
-      content,
+    element.textRuns = runs?.map(({ length, styles, inheritedStyle, color }) => ({
+      length,
       styles: {
         ...Object.fromEntries(
           Object.entries(styles).map(([property, value]) => [

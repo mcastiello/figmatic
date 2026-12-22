@@ -37,7 +37,7 @@ export class TemplateParser {
     const input = options.input ? NativeInputParser.describe(root) : undefined;
 
     /**
-     * Resolves the final text styles for native input layers.
+     * Resolves the final styles for editable text layers.
      * @param {FigmaNode} node - The layer whose style is requested.
      * @returns {Record<string, string>} The authored styles and saved style references.
      */
@@ -67,7 +67,6 @@ export class TemplateParser {
         styleTokens,
       });
 
-      if (input?.anchor === node) return NativeInputParser.renderAnchor(input, element, getStyles);
       if (isTypedNode(node, NodeType.Instance)) {
         const instance = insideSnapshot ? describeInstance(node, true) : describeInstance(node);
         return InstanceParser.renderInstance(node, element, instance, {
@@ -83,12 +82,16 @@ export class TemplateParser {
       const vector = VectorParser.renderVector(element, parsed, { instancePaint, instanceStyle, styleTokens });
       if (vector) return vector;
 
-      if (isTypedNode(node, NodeType.Text)) TextParser.renderText(element, node, parsed, styleTokens);
+      if (isTypedNode(node, NodeType.Text)) {
+        TextParser.renderText(element, node, parsed, styleTokens);
+        if (input?.anchor === node) return NativeInputParser.renderAnchor(input, element, getStyles);
+        if (input?.labelLayer === node) element.attributes["data-figma-input-label"] = "";
+      }
       element.children = node.children
         .map((child) => build(child, node, insideSnapshot))
         .filter((child) => child !== undefined);
       if (node === root && input && !input.anchor) {
-        element.children.push(NativeInputParser.renderInput(input, { width: "100%" }, getStyles));
+        element.children.push(NativeInputParser.renderEmpty(input));
       }
       return element;
     };

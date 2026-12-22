@@ -1,5 +1,95 @@
 # Changelog
 
+## Upstream Saxes dependency
+
+- Removed the pnpm patch for Saxes 6.0.0. Enabled `skipLibCheck` in the HTML and HTML Storybook builds because the upstream declarations contain missing generic constraints. Strict checking of plugin source remains enabled.
+
+## Optimized component packages
+
+- Added the HTML plugin's `/rolldown` export to build independent component entries under their Figma page paths and report each entry's JavaScript size.
+- Emitted a TypeScript declaration alongside each built component, using its compact enum values and the actual paths to its built child components. Exposed types through the example package's component subpaths.
+- Moved template and stylesheet compaction into the package build. Shortened generated CSS properties, data attribute names, and enum values with consistent aliases across components, token themes, and the shared runtime.
+- Generated HTML and CSS are plain, indented template literals. Rolldown compacts packaged components and Storybook previews before the browser loads them. Verified byte-identical package output for all 430 cached components after updating their sources.
+- Kept generated JavaScript classes, enum members, text properties, and variant and child lookup methods available. Removed the build-wide name table from the browser runtime. Optional per-component `*.id.json` files carry the compiled attributes, CSS token names, enum values, and variant classes for direct access.
+- Removed indentation inside multiline HTML tags and between tags in the built templates. Kept authored whitespace in text and quoted attributes.
+- Built 430 independent identifier files. The shared browser runtime fell from 44,481 bytes to 23,179 bytes.
+- Emitted a declaration for each component identifier map with readonly fields and exact original names and compact values. Exposed the declarations through the example package exports for inclusion alongside the built assets.
+- Added a production package build to the Storybook example and documented component imports, token styles, and identifier lookup in the HTML plugin's build guide.
+- Built all 430 exported components in the example and verified the packaged Price Box with its compact identifiers. The shared token stylesheet shrank from 1,455,995 bytes to 422,293 bytes.
+
+## Rolldown package builds
+
+- Switched all four publishable packages to a shared Rolldown build. Kept their ESM and CommonJS entry points and emitted declarations through the TypeScript compiler.
+- Kept package dependencies and peers external so plugins continue to share the same Figmatic runtime. Set the workspace build minimum to Node.js 22.12 on the Node.js 22 line.
+- Updated pull request validation to check the packages that use the shared Rolldown config when that config changes.
+- Verified clean filtered builds, package contents, ESM and CommonJS imports, TypeScript consumers, and the linked production Storybook build.
+
+## Active row tracking for runtime changes
+
+- Emitted the CSS active-row marker only for pseudo states that change shared attributes, active child instances, or editor layout. CSS handles styling-only states directly.
+- Skipped runtime state listeners on styling-only editors and kept fixed Storybook snapshots available for all authored states.
+- Regenerated 430 components. The number of components with a marker dropped from 75 to 51, and the number of marker declarations fell from 1,410 to 391. The rest of the generated CSS matched the previous export.
+
+## Consistent Storybook titles
+
+- Formatted kebab-case, camelCase, and PascalCase component names as spaced titles throughout the Storybook sidebar. Preserved Figma page names, component grouping, and story IDs.
+- Refreshed 177 titles across the 430 generated stories in the example.
+
+## Text stays consistent across CSS states
+
+- Kept textbox values, placeholders, and accessible names tied to the selected variant when CSS shows an alternate editor layout. Preserved typed values and focus across those state changes.
+- Used resting variant samples in Storybook Playground and Visuals. Pseudo-state styles and layout still apply, and a text layer unique to a CSS state starts empty.
+- Regenerated 430 components. Four snapshots that previously changed text now match their resting variants, and the generated component stylesheets remained identical.
+
+## Compact variant selectors
+
+- Mapped authored variant values to compact classes in generated CSS while preserving readable class names on the component hosts.
+- Applied both class lists from the same variant options and kept Storybook Visuals isolated from the live variant selectors.
+- Regenerated 430 components and verified that the CSS matched after substituting the aliases. Generated TypeScript shrank 19.9% overall, and Price Box went from 158,817 to 70,145 bytes.
+
+## Readable variant classes and Storybook visual states
+
+- Applied readable type and value classes to the resolved variant on the Web Component host. Preserved the existing variant matching, preference order, fallback, and runtime overrides.
+- Used CSS to select interactive variants and expose the active row for reactive attributes. Moved forced visual-state selectors and stylesheet generation to Storybook stories.
+- Regenerated 430 components and verified live Price Box hover and its fixed Visuals state in Storybook. The readable selectors increased raw TypeScript output by 5.7% across the export and increased gzipped size by less than 0.1%.
+
+## Smaller variant attribute maps
+
+- Omitted empty layer entries and variant rows from generated attribute maps. Switching to a variant without an override clears the previous value so the mounted element uses its default.
+- Regenerated 430 components and verified that all 1,266 populated layer entries were preserved. The Price Box attribute map shrank from 6,191 to 620 bytes and retained five populated variant rows.
+
+## Runtime text and localization
+
+- Generated component modules keep text styles and reactive bindings. Applications supply the label, value, and placeholder text, and removing a reflected value clears its layer.
+- Storybook supplies the Figma copy for authored variants, CSS interaction states, and child instances, including input starting values and placeholders. Moving character-level formatting into the stories preserves the style of the original samples.
+- Kept localizable text layers live when SVG export would flatten them, and made text inside fallback instance snapshots available through the parent component's text attributes.
+- Regenerated 430 components. Their TypeScript output shrank by 6.2% overall. The gzipped Price Box module went from 8,723 to 7,094 bytes, and its six text layers now start empty across all 68 variants.
+
+## Shared DOM across component variants
+
+- Reused matching named layers at the same location in the Figma hierarchy across variants. Kept optional layers in the shared template and used CSS to hide them where absent.
+- Preserved authored flex ordering, styles, variable modes, and source paint bindings when variants share a layer. Updated changing text and rich formatting within the same mounted layer and preserved text overrides.
+- Regenerated Price Box and verified that all 68 variants reuse the same 13 DOM elements. The previous export mounted 95 elements.
+
+## Storybook component state toggles
+
+- Added Invalid, Required, Readonly, and Disabled toggles to the Playground Component section. Each toggle reflects an attribute on the root and appears only when a root variant authors the corresponding CSS state.
+- Connected the Invalid toggle to the generated CSS through `aria-invalid` while preserving normal form validation.
+
+## Shared text editor and CSS states
+
+- Kept matching input layers and their layout wrappers on one mounted editor across variants. Preserved typed values, focus, selection, and authored rich-text defaults.
+- Kept the original Figma text alignment when it differs from a saved text style.
+- Regenerated Text Input and verified in Storybook that it has one editor with centered horizontal and vertical alignment.
+- Recognized Invalid, Valid, Required, Readonly, Disabled, Hover, Active, Link, Visited, Focus, Blur, Checked, and Empty as CSS states. Editable fields apply those styles through browser focus and their current input state.
+
+## Editable text and shared variant instances
+
+- Exported textboxes as editable text layers with authored typography, styled placeholders, accessible names, and a single-line input API.
+- Reused matching named component placements across variants. Kept placement CSS scoped to the authored variant and updated child selections, paints, and modes when their parent variant changes.
+- Added regressions for textbox editing, Storybook placeholders, and live child identity across variant changes.
+- Regenerated the Storybook example and verified that Select Stepper Base uses one Text Input placement. Hover changes its background while preserving the edited text and focus.
+
 ## Storybook Playground render performance
 
 - Reused the mounted component and background canvas on control changes. Updates now patch attributes in place and use indexed instance slots.

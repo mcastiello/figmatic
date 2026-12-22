@@ -47,3 +47,30 @@ test("scopes and groups referenced instance overrides in cascade order", () => {
   );
   expect(css).not.toContain("color: blue;");
 });
+
+test("scopes shared placement overrides to each authored variant and its visual selector", () => {
+  const placement = (source: string): TemplateElement => ({
+    key: "Text Input",
+    tag: "sample-input",
+    attributes: { "data-figma-instance": "Text Input", "data-figma-style-id": source },
+    styles: {},
+    content: "",
+    children: [],
+  });
+  const styles = new Map<string, InstanceStyleRule[]>([
+    ["first", [{ path: ["first", "value"], declarations: ["color: red;"] }]],
+    ["second", [{ path: ["second", "value"], declarations: ["color: blue;"] }]],
+  ]);
+  const css = instanceStyleCss(
+    "sample-stepper",
+    "",
+    [placement("first"), placement("second")],
+    styles,
+    [[{ id: "i0", nodeId: "first", name: "Text Input" }], [{ id: "i0", nodeId: "second", name: "Text Input" }]],
+    [[".fv0:not(:hover)"], [".fv0:hover", '[data-figma-visual="1"]']],
+  );
+  expect(css).toContain(':scope.fv0:not(:hover) [data-figma-style-id="first"] [data-figma-style-id="value"]');
+  expect(css).toContain(
+    ':scope:is(.fv0:hover, [data-figma-visual="1"]) [data-figma-style-id="second"] [data-figma-style-id="value"]',
+  );
+});

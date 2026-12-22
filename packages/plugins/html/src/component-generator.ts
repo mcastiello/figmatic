@@ -16,6 +16,7 @@ export function generateComponent(parsed: ParsedComponent): ExportedElement {
   const stylesName = requireHtmlCode(parsed, HtmlCode.StylesName);
   const variantType = requireHtmlCode(parsed, HtmlCode.VariantType);
   const childType = requireHtmlCode(parsed, HtmlCode.ChildType);
+  const runtimeClass = requireHtmlCode(parsed, HtmlCode.RuntimeClass);
 
   const content = /* language=TypeScript */ `${joinHtmlCode(parsed, HtmlCode.Imports)}
 ${joinHtmlCode(parsed, HtmlCode.Declarations)}const $name = ${requireHtmlCode(parsed, HtmlCode.TagName)};
@@ -26,7 +27,7 @@ export const ${templateName}: HTMLTemplateElement = document.createElement("temp
 ${templateName}.innerHTML = /* language=HTML */ ${requireHtmlCode(parsed, HtmlCode.Html)};
 export const ${stylesName} = /* language=CSS */ ${requireHtmlCode(parsed, HtmlCode.Css)};
 
-${joinHtmlCode(parsed, HtmlCode.VariantOptions)}${joinHtmlCode(parsed, HtmlCode.VariantSelectors)}export class ${className} extends FigmaticComponent<${variantType}, ${childType}> {
+${joinHtmlCode(parsed, HtmlCode.VariantOptions)}export class ${className} extends ${runtimeClass}<${variantType}, ${childType}> {
   static readonly NAME = $name;
   static readonly VERSION = $version;
   static readonly TAG = $tag;

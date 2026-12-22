@@ -17,13 +17,22 @@ type InitialOccurrence = {
 
 type Field = { arg: string; label: string };
 type VariantField = Field & { options: Map<string, string[]> };
+type ToggleField = Field & { value: string };
 type ControlGroup = {
   instanceNames: readonly string[];
   category: string;
   components: Set<string>;
   variants: Map<string, VariantField>;
   texts: Map<string, Field | null>;
+  toggles?: Map<string, ToggleField>;
 };
+
+const formToggles = {
+  invalid: { label: "Invalid", attribute: "aria-invalid", value: "true" },
+  required: { label: "Required", attribute: "required", value: "" },
+  "read-only": { label: "Readonly", attribute: "readonly", value: "" },
+  disabled: { label: "Disabled", attribute: "disabled", value: "" },
+} as const;
 
 /**
  * Parse a component graph into Storybook controls and their initial authored values.
@@ -32,7 +41,7 @@ export class PlaygroundParser {
   readonly #playground: Playground;
   readonly #groups = new Map<string, ControlGroup>();
   readonly #names = new Set<string>();
-  readonly #defaults = new Map<string, string>();
+  readonly #defaults = new Map<string, string | boolean>();
 
   /**
    * Create a controls parser for one story module.
@@ -47,12 +56,14 @@ export class PlaygroundParser {
    * Collect the available controls and initialize those in the selected variant tree.
    *
    * @param {readonly StoryVariant[]} variants Authored root snapshots used for text defaults.
+   * @param {readonly string[]} [pseudoClasses] Authored CSS states of the root component.
    * @returns {PlaygroundControls} Control groups, argument types, and initial arguments.
    */
-  parse(variants: readonly StoryVariant[]): PlaygroundControls {
+  parse(variants: readonly StoryVariant[], pseudoClasses: readonly string[] = []): PlaygroundControls {
     const { root, components } = this.#playground;
     const rootModel = components[root];
     this.#collect(root, [], new Set(), {});
+    this.#collectRootToggles(pseudoClasses);
     const argTypes = this.#buildArgTypes(rootModel.defaults);
 
     const rootSnapshot = variants[this.#selectIndex(rootModel, {})];
@@ -225,7 +236,23 @@ export class PlaygroundParser {
   }
 
   /**
-   * Order controls by section, with variant dropdowns before text controls.
+   * Adds boolean controls for states authored on the root.
+   *
+   * @param {readonly string[]} pseudoClasses CSS states from the root variants.
+   * @returns {void}
+   */
+  #collectRootToggles(pseudoClasses: readonly string[]): void {
+    const root = this.#group([]);
+    for (const [state, { attribute, value, label }] of Object.entries(formToggles)) {
+      if (!pseudoClasses.includes(state)) continue;
+      const field = this.#field(root, label);
+      (root.toggles ??= new Map()).set(attribute, { ...field, value });
+      this.#defaults.set(field.arg, false);
+    }
+  }
+
+  /**
+   * Order controls by section, with variant dropdowns and toggles before text controls.
    * Explicit argument types preserve this order during Storybook type inference.
    *
    * @param {Selections} rootDefaults Variant defaults for the root component.
@@ -237,6 +264,9 @@ export class PlaygroundParser {
       const { category } = group;
       const section = sections.get(category) ?? new Map<string, object>();
       this.#registerVariantControls(section, group, path === "[]" ? rootDefaults : undefined);
+      for (const { arg, label } of group.toggles?.values() ?? []) {
+        section.set(arg, { name: label, type: { name: "boolean" }, control: "boolean", table: { category } });
+      }
       for (const field of group.texts.values()) {
         if (!field) continue;
         const { arg, label } = field;
@@ -381,6 +411,12 @@ export class PlaygroundParser {
       ([type, { arg, options }]) => [type, { arg, options: Object.fromEntries(options) }] as const,
     );
     const texts = Array.from(group.texts, ([attribute, field]) => [attribute, field?.arg ?? null] as const);
-    return { variants: Object.fromEntries(variants), texts: Object.fromEntries(texts) };
+    const toggles =
+      group.toggles && Array.from(group.toggles, ([attribute, { arg, value }]) => [attribute, { arg, value }] as const);
+    return {
+      variants: Object.fromEntries(variants),
+      texts: Object.fromEntries(texts),
+      ...(toggles && { toggles: Object.fromEntries(toggles) }),
+    };
   }
 }

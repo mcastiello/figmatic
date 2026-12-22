@@ -157,7 +157,7 @@ describe("buildTemplate", () => {
     expect(output.css).toContain("[data-figma-instance]:not([data-figma-instance-snapshot])");
   });
 
-  test.each(["parsed", "unparsed"])("uses %s partial character overrides as inline styled runs", async (mode) => {
+  test.each(["parsed", "unparsed"])("keeps %s partial character overrides in Storybook metadata", async (mode) => {
     const text = node("text", NodeType.Text, [], {
       content: "Hi<&\n",
       definition: {
@@ -168,10 +168,16 @@ describe("buildTemplate", () => {
     const definition = mode === "parsed" ? parsed(await new TextParser().parse(text as TextNode)) : undefined;
     const tree = TemplateParser.parse(text, () => definition, jest.fn());
     const output = StaticTemplateParser.parse("example-text", [tree]);
-    expect(output.html).toMatch(/Hi<span class="(f[\da-z]+)">&lt;&amp;<\/span>&#10;/);
-    expect(output.css).toContain("font-weight: 700;");
-    expect(output.css).toContain("font-size: 0.8125rem;");
-    expect(output.texts[0][0].value).toBe("Hi<&\n");
+    expect(output.html).toMatch(/<span[^>]*data-figma-text="t0"><\/span>/);
+    expect(output.css).not.toContain("font-weight: 700;");
+    expect(output.texts[0][0]).toMatchObject({
+      value: "Hi<&\n",
+      runs: [
+        { length: 2, styles: {} },
+        { length: 2, styles: { "font-weight": "700", "font-size": "0.8125rem" } },
+        { length: 1, styles: {} },
+      ],
+    });
   });
 
   test("escapes text content and leaves attribute values and CSS rules available for serialization", () => {
@@ -375,7 +381,7 @@ describe("buildTemplate", () => {
     expect(template?.styles["background-image"]).toBe(`${radial}, ${linear}`);
   });
 
-  test("renders a native input with separate placeholder and entered-text styles", () => {
+  test("adds an editor to the authored layer with separate placeholder and entered-text styles", () => {
     const label = node("label", NodeType.Text, [], { name: "Label", content: "Account name" });
     const placeholder = node("placeholder", NodeType.Text, [], {
       name: "Placeholder",
@@ -403,25 +409,35 @@ describe("buildTemplate", () => {
     const template = TemplateParser.parse(...props, { input: true });
     const [input, nestedIcon] = template?.children[1].children ?? [];
 
+    expect(template?.children[0].attributes["data-figma-input-label"]).toBe("");
     expect(input).toMatchObject({
-      key: "native-input",
-      tag: "input",
+      tag: "span",
+      styles: { color: "#555555", "font-size": "0.875rem", width: "7.5rem" },
+    });
+    const [editor, hint] = input?.children[0].children ?? [];
+    expect(editor).toMatchObject({
+      tag: "span",
       attributes: {
-        type: "text",
+        contenteditable: "plaintext-only",
+        role: "textbox",
         "data-figma-input": "",
-        "aria-label": "Account name",
-        placeholder: 'Enter "your" name & title',
       },
+      text: { value: "", target: "value" },
+      styles: { color: "#111111", "font-size": "1rem" },
+    });
+    expect(hint).toMatchObject({
+      tag: "span",
+      attributes: { "data-figma-placeholder": "" },
+      content: "Enter &quot;your&quot; name &amp; title",
       text: {
         label: "Placeholder",
         value: 'Enter "your" name & title',
         target: "placeholder",
         nodeId: "placeholder",
       },
-      styles: { color: "#111111", "font-size": "1rem", width: "7.5rem" },
-      placeholderStyles: { opacity: "1", color: "#555555", "font-size": "0.875rem" },
     });
-    expect(input?.attributes.value).toBeUndefined();
+    expect(editor?.attributes["aria-label"]).toBeUndefined();
+    expect(editor?.attributes["aria-placeholder"]).toBeUndefined();
     expect(input?.attributes.style).toBeUndefined();
     expect(nestedIcon?.tag).toBe("example-icon");
     expect(template?.children[1].children).toHaveLength(2);
@@ -440,10 +456,70 @@ describe("buildTemplate", () => {
     const value = node("value", NodeType.Text, [], { name: "Value", content: '42 "Main" Street' });
     const root = node("root", NodeType.Component, [hidden, value]);
     const input = TemplateParser.parse(root, () => undefined, jest.fn(), { input: true })?.children[0];
-    expect(input?.key).toBe("native-input");
-    expect(input?.attributes.value).toBe('42 "Main" Street');
-    expect(input?.attributes.placeholder).toBeUndefined();
+    expect(input?.tag).toBe("span");
+    expect(input?.attributes.contenteditable).toBe("plaintext-only");
+    expect(input?.attributes["aria-placeholder"]).toBeUndefined();
+    expect(input?.content).toBe("42 &quot;Main&quot; Street");
     expect(input?.text).toEqual({ label: "Value", value: '42 "Main" Street', target: "value", nodeId: "value" });
+  });
+
+  test("keeps local centered alignment on an editor using a left-aligned text style", () => {
+    const id = "shared-left-input-style";
+    NodeStylesCollection.set(id, {
+      id,
+      key: id,
+      name: "Default",
+      description: "",
+      remote: false,
+      styleType: StyleType.Text,
+    });
+    NodeStyles.set(id, { textAlignHorizontal: "LEFT", textAlignVertical: "TOP" });
+    try {
+      const field = node("text", NodeType.Text, [], {
+        name: "Default",
+        content: "Label",
+        definition: {
+          styles: { text: id },
+          style: { textAlignHorizontal: "CENTER", textAlignVertical: "CENTER" },
+        },
+      });
+      const root = node("root", NodeType.Component, [field]);
+      const layer = parsed({
+        markup: { tag: "span", content: "Label" },
+        styles: {
+          name: "default",
+          rules: {
+            width: "100%",
+            height: "1.625rem",
+            "text-align": "center",
+            "align-content": "center",
+            "font-size": "0.75rem",
+          },
+        },
+      });
+      const styleTokens = new Map([
+        [
+          id,
+          new Map([
+            ["text-align", "--shared-alignment"],
+            ["font-size", "--shared-font-size"],
+          ]),
+        ],
+      ]);
+
+      const editor = TemplateParser.parse(root, () => layer, jest.fn(), { input: true, styleTokens })?.children[0];
+
+      expect(editor?.styles).toMatchObject({
+        width: "100%",
+        height: "1.625rem",
+        "text-align": "center",
+        "align-content": "center",
+        "font-size": "var(--shared-font-size, 0.75rem)",
+      });
+    } finally {
+      NodeStyles.delete(id);
+      NodeStylesCollection.delete(id);
+    }
   });
 
   test("applies explicit variable modes to generated layers, including inputs", () => {

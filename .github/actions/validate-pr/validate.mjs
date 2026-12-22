@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
+import { posix } from "node:path";
 import { parseChangesetFile } from "@changesets/parse";
 
+const rolldownConfig = "rolldown.config.mjs";
 const baseSha = process.env.BASE_SHA;
 if (!/^[\da-f]{40}$/i.test(baseSha ?? "")) {
   throw new Error("Provide the full pull request base commit in BASE_SHA.");
@@ -27,12 +29,23 @@ for (const root of ["packages", "packages/plugins"]) {
     if (!existsSync(manifestPath)) continue;
 
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    packages.set(path, { name: manifest.name, private: manifest.private });
+    const configArg = posix.relative(path, rolldownConfig);
+    const compileArgs = (manifest.scripts?.compile ?? "").split(/\s+/);
+    const usesRolldownConfig = compileArgs.some(
+      (arg, index) => arg === "--config" && compileArgs[index + 1] === configArg,
+    );
+    packages.set(path, { name: manifest.name, private: manifest.private, usesRolldownConfig });
   }
 }
 
 const changedPaths = new Set();
 for (const file of changedFiles()) {
+  if (file === rolldownConfig) {
+    for (const [path, { usesRolldownConfig }] of packages) {
+      if (usesRolldownConfig) changedPaths.add(path);
+    }
+    continue;
+  }
   const match = /^(packages\/(?:plugins\/)?[^/]+)\//.exec(file);
   if (!match) continue;
 

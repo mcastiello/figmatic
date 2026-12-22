@@ -7,7 +7,8 @@ const reservedProperties = new Set(
   connectedCallback disconnectedCallback adoptedCallback attributeChangedCallback connectedMoveCallback
   formAssociatedCallback formDisabledCallback formResetCallback formStateRestoreCallback
   observedAttributes textBindings setVariant getVariant getChildInstance template styles selectVariant matchVariant variantSelectors
-  getTextValue setTextValue
+  variantOptions hasInteractiveVariants
+  getTextValue setTextValue instanceAttributes hasVariantContent activeVariantIndex selectedVariantIndex prepareTemplate managesEditableBindings refreshVariantAttributes
 
   accessKey accessKeyLabel autocapitalize dir draggable hidden inert innerText lang offsetHeight offsetLeft
   offsetParent offsetTop offsetWidth outerText popover spellcheck title translate writingSuggestions
@@ -49,6 +50,12 @@ const reservedProperties = new Set(
     .split(/\s+/),
 );
 
+const inputProperties = new Set(
+  "value defaultvalue placeholder name disabled readonly required form validity validationmessage willvalidate selectionstart selectionend selectiondirection select setselectionrange setrangetext checkvalidity reportvalidity setcustomvalidity reset".split(
+    " ",
+  ),
+);
+
 /**
  * Creates the matching attribute and property names for a generated text field.
  * @param {string[]} words The normalized words from the Figma layer name.
@@ -66,12 +73,14 @@ function names([first, ...rest]: string[]): TextField {
  * @param {string} label The Figma text layer name.
  * @param {ReadonlySet<string>} attributes Generated attribute names already in use.
  * @param {ReadonlySet<string>} properties Generated property names already in use.
+ * @param {boolean} input Whether the component has the editable textbox API.
  * @returns {TextField} The available data attribute and property names.
  */
 export function textFieldName(
   label: string,
   attributes: ReadonlySet<string>,
   properties: ReadonlySet<string>,
+  input = false,
 ): TextField {
   const words = label
     .normalize("NFKD")
@@ -84,6 +93,7 @@ export function textFieldName(
   const blocked =
     /^\d/.test(words[0]) || words[0] === "figma" || reservedProperties.has(proposed.property.toLowerCase());
   const base = blocked ? names(["text", ...words]) : proposed;
+  if (input && inputProperties.has(base.property.toLowerCase())) base.property = names(["text", ...words]).property;
   let field = base;
   for (let suffix = 2; attributes.has(field.attribute) || properties.has(field.property); suffix++) {
     field = { attribute: `${base.attribute}-${suffix}`, property: `${base.property}${suffix}` };

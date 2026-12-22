@@ -104,6 +104,7 @@ export class InstanceParser extends NodeParser<NodeType.Instance> {
       return {
         ...layer,
         tag: "div",
+        placementKey: description.tag,
         attributes: { ...attributes, "data-figma-instance-snapshot": "" },
         styles: {
           ...getNodeRules(node, false, true),

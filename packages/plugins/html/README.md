@@ -98,7 +98,7 @@ Use `getStyleThemes()` for the style theme IDs and classes. Apply the classes an
 
 ### Generated component module
 
-The `demo-alert.ts` example shows the shared template, scoped CSS, and component class. The generator indents HTML and CSS with two spaces, and language comments identify each template literal for IDEs. Formatting whitespace between tags is removed when the template is created. Text layers keep their Figma whitespace.
+The `demo-alert.ts` example shows the shared template, scoped CSS, and component class. The generator indents HTML and CSS with two spaces, and language comments identify each template literal for IDEs. The exported literals keep their formatting for editing. Rolldown compacts them during the [component build](BUILD.md). Text layers are ready for content supplied by the application.
 
 ```ts
 import { FigmaticComponent, getComponentTag } from "@mcastiello/figmatic-html-plugin/component";
@@ -140,35 +140,23 @@ export const DemoAlertTemplate: HTMLTemplateElement = document.createElement("te
 DemoAlertTemplate.innerHTML = /* language=HTML */ `
 <div class="f0 f1">
   <${DemoIcon} data-figma-instance="Leading icon" data-figma-instance-id="i0"></${DemoIcon}>
-  <span class="f2">
-    <span class="f4 f3" data-figma-text="t0">All changes saved</span>
-    <span class="f4 f5" data-figma-text="t1">Review your changes</span>
-  </span>
+  <span class="f2" data-figma-text="t0"></span>
 </div>
-`
-  .trim()
-  .replace(/>\n *(?=<)/g, ">");
+`;
 
 export const DemoAlertStyles = /* language=CSS */ `
 @scope (${$tag}) to (:scope [data-figma-instance] > *) {
-  :scope.fv0 .f0 {
+  :scope.v0 .f0 {
     background-color: var(--figma-colors-alert-background, #e6f4ff);
   }
-  :scope.fv1 .f1 {
+  :scope.v1 .f1 {
     background-color: #fff4d1;
   }
   .f2 {
     white-space: pre-wrap;
   }
-  :scope.fv1 .f3,
-  :scope.fv0 .f5 {
-    display: none !important;
-  }
-  .f4 {
-    display: contents;
-  }
 }
-`.trim();
+`;
 
 const variantOptions = [
   { [DemoAlertVariantType.Tone]: [DemoAlertToneValue.Info] },
@@ -181,14 +169,7 @@ export class DemoAlert extends FigmaticComponent<DemoAlertVariants, DemoAlertChi
   static readonly TAG = $tag;
   static readonly tagName = this.TAG;
   static override readonly textBindings = [
-    {
-      attribute: "data-content-value",
-      targets: [
-        { id: "t0", target: "text", value: "All changes saved" },
-        { id: "t1", target: "text", value: "Review your changes" },
-      ],
-      defaults: { 0: "All changes saved", 1: "Review your changes" },
-    },
+    { attribute: "data-content-value", targets: [{ id: "t0", target: "text" }] },
   ] as const;
 
   static toString(): string {
@@ -215,8 +196,8 @@ export class DemoAlert extends FigmaticComponent<DemoAlertVariants, DemoAlertChi
     return DemoAlertStyles;
   }
 
-  protected override selectVariant(): number {
-    return this.matchVariant(variantOptions);
+  protected override get variantOptions(): typeof variantOptions {
+    return variantOptions;
   }
 }
 
@@ -271,15 +252,15 @@ console.log(icon?.localName);
 
 The `data-figma-modes` attribute selects the Figma mode identified by its collection and mode IDs. This example uses a collection ID of `theme` and a mode ID of `dark`. Named theme classes provide a human-readable way to select modes for a surrounding page or story.
 
-A Figma text layer named `Content Value` generates a `data-content-value` attribute and a `contentValue` property. Changes through either update the owned text across variants. Without an override, the property returns the active variant's Figma value. Remove the attribute or assign `null` to restore that default. An empty string clears the text.
+A Figma text layer named `Content Value` generates a `data-content-value` attribute and a `contentValue` property. Changes through either update the owned text across variants. The layer starts empty and the property returns undefined until you supply a value. Remove the attribute or assign `null` to clear the value. Supply localized copy or runtime data through either API. The Storybook export carries the Figma sample copy.
 
-`setVariant` takes values in priority order, and `getVariant` returns that list. A variant that requires more selected values takes precedence over one that requires fewer. When two matches require the same number of values, the component prefers the one with the lowest sum of positions within the lists. Export order breaks remaining ties. Pass an empty array to restore a variant type's initial value. If no authored combination matches, the component falls back to the first selectable variant.
+`setVariant` takes values in priority order, and `getVariant` returns that list. A variant that requires more selected values takes precedence over one that requires fewer. When two matches require the same number of values, the component prefers the one with the lowest sum of positions within the lists. Export order breaks remaining ties. Pass an empty array to restore a variant type's initial value. If no authored combination matches, the component falls back to the first selectable variant. The host has a class such as `variant-type-buy` for each value in the resolved combination. Generated CSS uses short aliases such as `v0`. The stylesheet and host derive the same aliases from the authored variant options. Generated source modules also provide readable variant classes. The [optimized build](BUILD.md#use-the-built-components) exposes compact selectors for application CSS through each component's identifier file. For the authored selection `Type=Buy; Selected`, the host has both `variant-type-buy` and `variant-type-selected`. `getVariant` continues to report the selections passed by the application.
 
 `getChildInstance` returns the typed first-level child for the visible variant, or `undefined` when that variant has no matching child. An instance inside an ordinary frame or group can still be a first-level child. For an instance rendered inside another custom element, call `getChildInstance` on that element.
 
 ### Inline SVG graphics
 
-Add an **Export** setting to a Figma component or one of its layers to generate an inline SVG from Figma's graphic export. Any configured export format opts in. Settings on a component set apply to each variant. The SVG represents that layer's exported artwork, including any text or nested layers it contains. The surrounding component still renders its other layers. If an SVG would flatten interactive content, the exporter keeps it live and can export separately marked artwork inside it. The exporter uses the normal layer template wherever Figma's SVG is unavailable.
+Add an **Export** setting to a Figma component or one of its layers to generate an inline SVG from Figma's graphic export. Any configured export format opts in. Settings on a component set apply to each variant. The exporter keeps layers in live markup when flattening would turn localizable text or interactive content into artwork. Separately marked artwork inside that subtree can still export as SVG. The exporter uses the normal layer template wherever Figma's SVG is unavailable.
 
 Fills and strokes on the SVG have reactive attributes based on their Figma layer names. For a painted layer called **Outline**, the generator emits `data-figma-svg-outline-fill` or `data-figma-svg-outline-stroke` for the properties it has. Duplicate paint names receive numeric suffixes. Set a CSS color or token reference, and remove the attribute to restore the authored paint.
 
@@ -309,7 +290,7 @@ Edit the generated attribute with a CSS value such as `var(--figma-colors-alert-
 
 ### Instance style overrides
 
-The exporter uses the Figma instance's authored CSS differences for the layers it overrides. This covers supported sizing and placement, auto layout, typography, paints, effects, and variable bindings. The CSS targets the particular instance path, so other copies of the shared component retain their own styles.
+The exporter uses the Figma instance's authored CSS differences for the layers it overrides. This covers supported sizing and placement, auto layout, typography, paints, effects, and variable bindings. The CSS targets the particular instance path, so other copies of the shared component retain their own styles. Matching named placements of the same component in the same part of the tree share one mounted element across parent variants. The active variant supplies its own CSS, child variant selection, paint overrides, and variable mode. The generated `instanceAttributes` map stores only attributes that change across variants on shared layers and child instances. Missing overrides leave template attributes in place and clear overrides from the previous variant. Repeated siblings and instances of different components keep their own slots.
 
 For a layer with a different variable mode, its scoped CSS applies that mode's tokens. Selecting a matching Storybook token theme still overrides authored modes. Reactive paint attributes can still override the generated paint on supported layers.
 
@@ -329,17 +310,25 @@ Figmatic.registerExportPlugin(createHtmlPlugin({ variantSeparator: "|", defaultV
 
 The `defaultVariant` option defaults to `Default`. Every generated variant type starts with the preferred value if it exists in that type's enum, or the first value in the enum otherwise. An omitted or blank option uses its built-in default. Set `variantSeparator` to `","` to use comma-separated values within a property. The initial selection is available through `getVariant` before the component is mounted.
 
-An interaction variant named `Appearance=Compact; Detailed; Hover` uses that same selection and adds a `:hover` qualifier to its CSS. Supported pseudo-class names are case-insensitive, so `Hover` and `hover` have the same effect. A state like `Hover; Active` requires both pseudo-classes to match. Use `Focus Within` for the state where the host or a descendant has focus. Bare design names such as `Default` and `Empty` remain ordinary values. Use an explicit colon when you mean a supported ambiguous selector, such as `:empty`. [CSS interaction states](https://www.w3.org/TR/selectors-4/#useraction-pseudos)
+An interaction variant named `Appearance=Compact; Detailed; Hover` uses that same selection and adds a `:hover` qualifier to its CSS. Supported pseudo-class names are case-insensitive, so `Hover` and `hover` have the same effect. A state like `Hover; Active` requires both pseudo-classes to match. The exporter recognizes `Invalid`, `Valid`, `Required`, `Readonly`, `Disabled`, `Hover`, `Active`, `Link`, `Visited`, `Focus`, `Blur`, `Checked`, and `Empty` as CSS states. `Readonly` and `Read Only` are equivalent. `Blur` applies when the control lacks focus. For editable components, `Focus` follows focus inside the editor and `Empty` follows the current value.
 
-The browser applies pseudo-state CSS while the component keeps its selected values and mounted template. When a property has CSS-only values and its only ordinary value is the configured default, the property serves as a resting state and is omitted from the variant enums. A property with no ordinary values is also omitted. CSS-only values use the ordinary defaults for properties without a selection.
+Link states use the browser's link semantics and visited-link styling limits. Use an explicit colon for CSS meanings of other ambiguous design names such as `:default`. [CSS interaction states](https://www.w3.org/TR/selectors-4/#useraction-pseudos) [Visited-link styling](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/%3Avisited)
 
-Each instance mounts the shared template in light DOM. The runtime installs the component stylesheet once per document, and variant changes update a CSS class while preserving the mounted elements. The base class is available at `@mcastiello/figmatic-html-plugin/component`.
+CSS applies browser interaction states on top of the selected variant classes. The exporter only writes `--figmatic-active-variant` for CSS states that change a shared layer attribute, which child instance is active, or which editor layout is visible. Text, input values, and placeholders follow the programmatically selected variant and runtime properties. The active CSS row controls styling and which editor layout is visible. When a property has CSS-only values and its only ordinary value is the configured default, the property serves as a resting state and is omitted from the variant enums. A property with no ordinary values is also omitted. CSS-only values use the ordinary defaults for properties without a selection.
+
+Each instance mounts the shared template in light DOM. Layers with the same Figma name at the same position in the hierarchy share one element across variants. CSS hides layers that are absent from the active variant and applies the authored order in flex layouts. When non-flex variants require conflicting stacking orders, the exporter keeps the placements needed to reproduce those orders. Variant changes update styles on the existing elements and preserve text supplied through reflected attributes. The runtime installs the stylesheet once per document. The base class is available at `@mcastiello/figmatic-html-plugin/component`.
 
 A Hug instance sizes its mounted component root to its contents. The parent layout still determines the instance's position, so a Hug text label can align with its row's start while retaining the text layer's own alignment.
 
 Layout wrappers containing only instances pass pointer events through the space between the instances. Their child instances still receive hover and clicks.
 
-To export a native text field, include the word `input` in the Figma component description. Use a text layer named `Placeholder` for the prompt and an entered-text layer for the field typography. Distinct layouts can have separate `input[data-figma-input]` elements. The active variant determines which field is visible, and the fields share edits.
+### Editable text fields
+
+Include the word `input` in the Figma component description to export an editable single-line textbox. The exporter keeps the text layer and its styles and makes the text editable with `contenteditable`. A text layer named `Placeholder` gives the hint its own typography. An entered-text layer supplies the editable text style. Provide the initial value and hint through the runtime API. Set the text of the label layer or use host `aria-label` or `aria-labelledby` to supply an accessible name.
+
+Generated textboxes extend `FigmaticInputComponent`, available from `@mcastiello/figmatic-html-plugin/component`. Use `value`, `defaultValue`, and `placeholder` to read or set text, and `focus()`, `blur()`, `select()`, `setSelectionRange()`, or `setRangeText()` to edit the selection. Listen for `input` during editing and `change` when the edit is committed. Matching text layers share one editor across variants. It preserves the typed value and selection as CSS changes the state. The editable layer keeps its authored alignment when that alignment differs from the shared text style.
+
+Set `disabled`, `readOnly`, or `required` to control editing and validation. When the browser supports form-associated custom elements through `ElementInternals`, a field with a `name` participates in form submission and reset.
 
 Generate stories and edit their text through Storybook Controls with the [HTML Storybook plugin](../html-storybook).
 

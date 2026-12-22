@@ -31,7 +31,7 @@
   },
   "scripts": {
     "clean": "rimraf dist",
-    "compile": "microbundle build --compress --no-sourcemap --format modern,cjs --target node --tsconfig tsconfig.build.json",
+    "compile": "rolldown --config ../../../rolldown.config.mjs --configLoader native && tsc --project tsconfig.build.json --emitDeclarationOnly",
     "build": "pnpm clean && pnpm compile",
     "quality:check": "eslint \"src/**/*.ts\"",
     "quality:fix": "pnpm run quality:check --fix",

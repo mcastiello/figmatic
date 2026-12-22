@@ -39,9 +39,9 @@ test("renders escaped text runs with local typography and an editable name", asy
   expect(element.styles).toMatchObject({ "font-size": "1rem", "white-space": "pre-wrap" });
   expect(element.text).toEqual({ label: "Caption", value: "A<\nB", target: "text", nodeId: "caption" });
   expect(element.textRuns).toEqual([
-    { content: "A", styles: {} },
-    { content: "&lt;&#10;", styles: { "font-size": "1.5rem", "font-weight": "600" } },
-    { content: "B", styles: {} },
+    { length: 1, styles: {} },
+    { length: 2, styles: { "font-size": "1.5rem", "font-weight": "600" } },
+    { length: 1, styles: {} },
   ]);
 });
 

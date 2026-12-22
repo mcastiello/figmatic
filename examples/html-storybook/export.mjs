@@ -162,8 +162,6 @@ async function exportFigma() {
   }
 
   await writeGeneratedFiles(files);
-
-  console.log(`Exported ${components.length} component modules and ${stories.length} story files to src/generated.`);
 }
 
 try {

@@ -130,7 +130,7 @@ ${rules.join("\n")}
    * @returns {Promise<void>}
    */
   async #prepareAssets(registry: ComponentRegistry, file: NonNullable<typeof Figmatic.fileData>): Promise<void> {
-    const candidates = GraphicExportParser.candidates(file, (node) => registry.hasInteractiveContent(node));
+    const candidates = GraphicExportParser.candidates(file, (node) => registry.requiresLiveMarkup(node));
     if (candidates.length) {
       const graphics = await this.#downloadGraphics(
         file,

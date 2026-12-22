@@ -80,7 +80,7 @@ export class ComponentRegistry {
   readonly #variantChoices = new Map<string, VariantChoices>();
   readonly #references = new Map<string, Set<string>>();
   readonly #renderableReferences = new Map<string, Set<string>>();
-  readonly #interactiveComponents = new Map<string, boolean>();
+  readonly #liveComponents = new Map<string, boolean>();
   readonly #pageFolders = new Map<string, string>();
   readonly #paintLayerNames = new Map<string, ReadonlyMap<string, string>>();
 
@@ -401,45 +401,51 @@ export class ComponentRegistry {
   }
 
   /**
-   * Checks whether a layer contains an instance with authored interactive states.
+   * Checks whether a graphic export would flatten localizable text or interactive descendants.
    * @param {FigmaNode} node The layer being considered for a graphic export.
-   * @returns {boolean} Whether a descendant must be rendered as a live component.
+   * @param {boolean} [followInstances] Whether to check referenced components.
+   * @returns {boolean} Whether the layer requires live markup.
    */
-  hasInteractiveContent(node: FigmaNode): boolean {
+  requiresLiveMarkup(node: FigmaNode, followInstances = true): boolean {
     if (!NodeParser.isRenderable(node)) return false;
+    if (isTypedNode(node, NodeType.Text)) return true;
     if (!isTypedNode(node, NodeType.Instance)) {
-      return node.children.some((child) => this.hasInteractiveContent(child));
+      return node.children.some((child) => this.requiresLiveMarkup(child, followInstances));
     }
 
     const componentId = node.definition.componentId;
     const owner = componentId && this.owner(componentId);
-    if (owner && this.get(owner)) return this.#hasInteractiveComponent(owner);
-    return node.overrides?.some((child) => this.hasInteractiveContent(child)) ?? false;
+    if (followInstances && owner && this.get(owner) && this.#requiresLiveComponent(owner)) return true;
+    return node.overrides?.some((child) => this.requiresLiveMarkup(child, followInstances)) ?? false;
   }
 
   /**
-   * Searches the renderable component graph for authored CSS states.
+   * Searches the renderable component graph for localizable text and interactive variants.
    * @param {string} owner The resolved component or set ID.
-   * @returns {boolean} Whether this component or a reachable component has interactive variants.
+   * @returns {boolean} Whether this component or a reachable component requires live markup.
    */
-  #hasInteractiveComponent(owner: string): boolean {
-    const cached = this.#interactiveComponents.get(owner);
+  #requiresLiveComponent(owner: string): boolean {
+    const cached = this.#liveComponents.get(owner);
     if (cached !== undefined) return cached;
 
     const reachable = new Set([owner]);
     for (const id of reachable) {
-      const known = this.#interactiveComponents.get(id);
+      const known = this.#liveComponents.get(id);
       if (known === false) continue;
-      if (known || this.#hasInteractiveVariants(id)) {
-        this.#interactiveComponents.set(id, true);
-        this.#interactiveComponents.set(owner, true);
+      if (
+        known ||
+        this.#hasInteractiveVariants(id) ||
+        this.source(id)?.variantNodes.some((node) => this.requiresLiveMarkup(node, false))
+      ) {
+        this.#liveComponents.set(id, true);
+        this.#liveComponents.set(owner, true);
         return true;
       }
 
       for (const dependency of this.#dependencies(id, true)) reachable.add(dependency);
     }
 
-    for (const id of reachable) this.#interactiveComponents.set(id, false);
+    for (const id of reachable) this.#liveComponents.set(id, false);
     return false;
   }
 

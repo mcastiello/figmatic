@@ -2,6 +2,7 @@
   "extends": "../../../tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist",
+    "skipLibCheck": true,
     "paths": {
       "@mcastiello/figmatic": ["../../figmatic/src/index.ts"],
       "@mcastiello/figmatic-html-plugin": ["../html/src/index.ts"]

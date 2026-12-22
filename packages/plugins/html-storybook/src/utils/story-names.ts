@@ -24,6 +24,41 @@ export function capitalizeWord(value: string): string {
 }
 
 /**
+ * Format the component part of a Storybook title while preserving its slash groups.
+ *
+ * @param {string} title Authored component or component set name.
+ * @returns {string} Readable component path for the Storybook sidebar.
+ */
+export function formatStoryTitle(title: string): string {
+  return title
+    .split("/")
+    .map((segment) =>
+      segment
+        .trim()
+        .replace(/(?<=[\p{L}\p{M}\p{N}])[-_]+(?=[\p{L}\p{N}])/gu, " ")
+        .replace(/\(v\d+\)$|[\p{L}\p{M}\p{N}]+(?:['\u2019][\p{L}\p{M}\p{N}]+)*/gu, formatTitleWord),
+    )
+    .join("/");
+}
+
+/**
+ * Split camel and Pascal casing while keeping initials and familiar acronym plurals.
+ *
+ * @param {string} word One authored word or generated version suffix.
+ * @returns {string} Title-cased word or sequence of words.
+ */
+function formatTitleWord(word: string): string {
+  if (word.startsWith("(")) return word;
+  return word
+    .replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ")
+    .split(" ")
+    .map((part) =>
+      capitalizeWord(/^\p{Lu}{2,}s$/u.test(part) ? part : part.replace(/(\p{Lu})(?=\p{Lu}\p{Ll})/gu, "$1 ")),
+    )
+    .join(" ");
+}
+
+/**
  * Allocate a distinct export or control name within a story file.
  *
  * @param {string} base Preferred name.

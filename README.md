@@ -12,6 +12,7 @@ Figmatic connects Figma documents to code. It reads files through the Figma REST
 - [Create an export plugin](docs/PLUGINS.md)
 - [Use the Figma Plugin API bindings](packages/figmatic-plugin/README.md)
 - [Export Web Components with the HTML plugin](packages/plugins/html/README.md)
+- [Build a package from generated Web Components](packages/plugins/html/BUILD.md)
 - [Generate stories with the Storybook plugin](packages/plugins/html-storybook/README.md)
 - [Run the HTML and Storybook example](examples/html-storybook/README.md)
 - [Workspace changelog](docs/CHANGELOG.md)
@@ -49,7 +50,7 @@ pnpm quality:check
 pnpm test --runInBand
 ```
 
-`pnpm clean` removes workspace package builds and test coverage.
+`pnpm build` bundles the packages with Rolldown and generates their TypeScript declarations. `pnpm clean` removes workspace package builds and test coverage.
 
 ## Versioning and releases
 

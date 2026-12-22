@@ -1,5 +1,6 @@
 import { ComponentRegistry } from "../component-registry";
 import { HtmlCode, type ComponentTarget, type PreparedComponent } from "../types";
+import { planVariants } from "../utils/variant-plan";
 import { ComponentModuleParser } from "./component-module-parser";
 
 test("writes keyed declarations, defaults, and references to a child on a different page", () => {
@@ -29,8 +30,15 @@ test("writes keyed declarations, defaults, and references to a child on a differ
       instances: [],
       texts: [],
     },
-    plan: { defaults, options: [{ Size: ["Large"] }], storyBaselines: [0] },
-    selectors: undefined,
+    plan: {
+      defaults,
+      options: [{ Size: ["Large"] }],
+      selectors: [[".v0"]],
+      stateSelectors: [],
+      storyBaselines: [0],
+      interactive: false,
+    },
+    visualSelectors: undefined,
     dimensions: new Map([["Size", new Set(["Large", "Small"])]]),
     defaults,
     children: new Map([["Thumbnail", new Set([child])]]),
@@ -55,4 +63,40 @@ test("writes keyed declarations, defaults, and references to a child on a differ
   expect(parsed.code?.[HtmlCode.Defaults].join("\n")).toContain("[BadgeVariantType.Size]: [BadgeSizeValue.Large]");
   expect(parsed.code?.[HtmlCode.Html][0]).toContain("<${Photo}></${Photo}>");
   expect(parsed.code?.[HtmlCode.Css][0]).toContain("@scope (${$tag})");
+  expect(parsed.code?.[HtmlCode.VariantMethods].join("\\n")).toContain("get variantOptions()");
+});
+
+test("emits the baseline class options for rows without public variant dimensions", () => {
+  const target: ComponentTarget = {
+    id: "badge",
+    name: "Badge",
+    module: "badge.ts",
+    tag: "ui-badge",
+    className: "Badge",
+    isSet: true,
+  };
+  const rows = [
+    { values: new Map(), pseudoClasses: [] },
+    { values: new Map(), pseudoClasses: [] },
+  ];
+  const plan = planVariants(rows);
+  const component: PreparedComponent = {
+    target,
+    templates: [],
+    template: { html: "<div></div>", css: "", texts: [], instances: [] },
+    plan,
+    visualSelectors: undefined,
+    dimensions: new Map(),
+    defaults: plan.defaults,
+    children: new Map(),
+    snapshotImports: new Set(),
+    instanceVariants: new Map(),
+    instanceTags: new Set(),
+    variantAttributes: new Map(),
+  };
+
+  const parsed = new ComponentModuleParser().parse("Badge", component, new ComponentRegistry(), () => undefined);
+
+  expect(parsed.code?.[HtmlCode.VariantOptions]).toContain("const variantOptions = [{}, {}] as const;");
+  expect(parsed.code?.[HtmlCode.VariantMethods].join("\\n")).toContain("get variantOptions()");
 });

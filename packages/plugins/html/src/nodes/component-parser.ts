@@ -184,19 +184,24 @@ export class ComponentParser<Type extends ComponentNodeType = NodeType.Component
         },
       ),
     }));
-    const plan = planVariants(templates, defaults);
-    const selectors = plan.selectors && this.#visualSelectors(plan.selectors);
+    const textbox = templates.some(({ element }) => StaticTemplateParser.containsInput(element));
+    const plan = planVariants(templates, defaults, textbox);
+    const visualSelectors = plan.interactive
+      ? templates.map((_, index) => ['[data-figma-story-variant="' + index + '"]'])
+      : undefined;
     const template = StaticTemplateParser.parse(
       target.tag,
       templates.map(({ element }) => element),
-      selectors,
+      plan.selectors,
+      visualSelectors,
+      plan.stateSelectors,
     );
     return {
       target,
       templates,
       template,
       plan,
-      selectors,
+      visualSelectors,
       dimensions,
       defaults: plan.defaults,
       ...references,
@@ -338,17 +343,5 @@ export class ComponentParser<Type extends ComponentNodeType = NodeType.Component
     }
     for (const [key, binding] of instance.variantBindings) references.instanceVariants.set(key, binding);
     return instance;
-  }
-
-  /**
-   * Allows visual stories to select authored CSS states without pointer or focus events.
-   * @param {readonly (readonly string[])[]} variants Live CSS selector conditions per variant.
-   * @returns {string[][]} CSS selector conditions with visual story alternatives.
-   */
-  #visualSelectors(variants: readonly (readonly string[])[]): string[][] {
-    return variants.map((conditions, index) => [
-      `[data-figma-visual="${index}"]`,
-      ...conditions.map((condition) => `${condition}:not([data-figma-visual])`),
-    ]);
   }
 }

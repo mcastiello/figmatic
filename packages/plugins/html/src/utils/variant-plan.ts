@@ -1,4 +1,42 @@
-import { variantClass } from "./variant-selection";
+import { variantClassAliases } from "./variant-selection";
+import type { VariantStateSelector } from "../types/template";
+
+const componentStates: Readonly<Record<string, string>> = {
+  blur: ":not(:focus)",
+  checked: ':is(:checked, [checked], [aria-checked="true"])',
+  disabled: ':is(:disabled, [disabled], [aria-disabled="true"])',
+  invalid: ':is(:invalid, [aria-invalid="true"])',
+  "read-only": ':is([readonly], [aria-readonly="true"])',
+  required: ":is(:required, [required])",
+  valid: ':is(:valid, [aria-invalid="false"]):not([aria-invalid="true"])',
+};
+
+const textboxStates: Readonly<Record<string, string>> = {
+  blur: ":not(:focus-within)",
+  disabled: "[data-figma-input-disabled]",
+  empty: "[data-figma-input-empty]",
+  enabled: ":not([data-figma-input-disabled])",
+  focus: ":focus-within",
+  "focus-visible": ":is(:focus-visible, :has([data-figma-input]:focus-visible))",
+  invalid: ':is([data-figma-input-validity="invalid"], [aria-invalid="true"])',
+  optional: ":not([required])",
+  "placeholder-shown": "[data-figma-input-placeholder-shown]",
+  "read-only": "[readonly]",
+  "read-write": ":not([readonly], [data-figma-input-disabled])",
+  required: "[required]",
+  valid: '[data-figma-input-validity="valid"]:not([aria-invalid="true"])',
+};
+
+/**
+ * Resolves a browser state for the custom-element host.
+ *
+ * @param {string} name Canonical Figma pseudo-class name.
+ * @param {boolean} textbox Whether the host delegates editing to a text layer.
+ * @returns {string} CSS selector appended to the host.
+ */
+function stateSelector(name: string, textbox: boolean): string {
+  return (textbox ? textboxStates[name] : undefined) ?? componentStates[name] ?? `:${name}`;
+}
 
 type VariantValues = ReadonlyMap<string, readonly string[]>;
 
@@ -29,7 +67,9 @@ function matchesBaseline(required: VariantValues, baseline: VariantValues, exact
 type VariantPlan = {
   defaults: Map<string, readonly string[]>;
   options: (Record<string, readonly string[]> | undefined)[];
-  selectors?: string[][];
+  selectors: string[][];
+  stateSelectors: VariantStateSelector[];
+  interactive: boolean;
   storyBaselines: number[];
 };
 
@@ -37,9 +77,14 @@ type VariantPlan = {
  * Plans selectable variants, CSS pseudo states, and authored Storybook baselines.
  * @param {readonly Variant[]} variants Parsed variant combinations.
  * @param {VariantValues | undefined} declaredDefaults Defaults from Figma property definitions.
+ * @param {boolean} textbox Whether selectors target an editable textbox host.
  * @returns {VariantPlan} Runtime options, defaults, and selectors in variant order.
  */
-export function planVariants(variants: readonly Variant[], declaredDefaults?: VariantValues): VariantPlan {
+export function planVariants(
+  variants: readonly Variant[],
+  declaredDefaults?: VariantValues,
+  textbox = false,
+): VariantPlan {
   const baseline = variants.flatMap(({ pseudoClasses }, index) => (pseudoClasses.length ? [] : [index]));
   const interactive = variants.flatMap(({ values, pseudoClasses }, index) =>
     pseudoClasses.length
@@ -48,11 +93,12 @@ export function planVariants(variants: readonly Variant[], declaredDefaults?: Va
             index,
             selector: [...pseudoClasses]
               .sort()
-              .map((name) => `:${name}`)
+              .map((name) => stateSelector(name, textbox))
               .join(""),
             count: pseudoClasses.length,
             specificity: Array.from(values.values()).reduce((count, values) => count + values.length, 0),
             active: Number(pseudoClasses.includes("active")),
+            blur: Number(pseudoClasses.includes("blur")),
           },
         ]
       : [],
@@ -78,29 +124,33 @@ export function planVariants(variants: readonly Variant[], declaredDefaults?: Va
   }
   const baselineSet = new Set(baseline);
   const options = selections.map((values, index) => (baselineSet.has(index) ? Object.fromEntries(values) : undefined));
-  if (!interactive.length) return { defaults, options, storyBaselines: variants.map((_, index) => index) };
+  const aliases = variantClassAliases(options);
 
   interactive.sort(
     (left, right) =>
       right.count - left.count ||
       right.specificity - left.specificity ||
       right.active - left.active ||
+      left.blur - right.blur ||
       left.index - right.index,
   );
   const selectors: string[][] = variants.map(() => []);
+  const stateSelectors: VariantStateSelector[] = [];
   for (const index of baseline) {
     storyBaselines[index] = index;
-    const host = `.${variantClass(index)}`;
+    const host = (aliases[index] ?? []).map((name) => "." + name).join("");
     const seen = new Set<string>();
     const exclusion = () => (seen.size ? `:not(:is(${Array.from(seen).join(", ")}))` : "");
     for (const { index: state, selector } of interactive) {
       if (!matchesState(state, index)) continue;
       if (storyBaselines[state] === -1) storyBaselines[state] = index;
       if (seen.has(selector)) continue;
-      selectors[state].push(`${host}${selector}${exclusion()}`);
+      const condition = `${host}${selector}${exclusion()}`;
+      selectors[state].push(condition);
+      if (state !== index) stateSelectors.push({ baseline: index, index: state, selector: condition });
       seen.add(selector);
     }
     selectors[index].push(`${host}${exclusion()}`);
   }
-  return { defaults, options, selectors, storyBaselines };
+  return { defaults, options, selectors, stateSelectors, storyBaselines, interactive: interactive.length > 0 };
 }

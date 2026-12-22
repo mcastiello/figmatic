@@ -1,5 +1,6 @@
-import { isTypedNode, NodeType, type FigmaNode, type TextNode } from "@mcastiello/figmatic";
+import { isTypedNode, NodeType, TextAlignVertical, type FigmaNode, type TextNode } from "@mcastiello/figmatic";
 import type { CssRules, TemplateElement } from "../types";
+import { getNodeTextStyles, parseTextStyles } from "../utils";
 import { NodeParser } from "./node-parser";
 import { TextParser } from "./text-parser";
 
@@ -9,28 +10,16 @@ type InputLayers = {
   placeholder?: TextNode;
   value?: TextNode;
   typography?: TextNode;
-  label: string;
+  labelLayer?: TextNode;
 };
 type StyleLookup = (node: FigmaNode) => CssRules;
 
-const inputReset: CssRules = {
-  appearance: "none",
-  "box-sizing": "border-box",
-  background: "transparent",
-  border: "0",
-  padding: "0",
-  margin: "0",
-  font: "inherit",
-  color: "inherit",
-  "min-width": "0",
-};
-
-/** Selects and renders native input layers for components marked as inputs. */
+/** Selects and renders text editors for components marked as inputs. */
 export class NativeInputParser extends NodeParser<NodeType.Text> {
   /**
    * Identifies the input anchor, placeholder, initial value, and typography layers.
    * @param {FigmaNode} root - The component variant.
-   * @returns {InputLayers} The native input model for that variant.
+   * @returns {InputLayers} The text input model for that variant.
    */
   static describe(root: FigmaNode): InputLayers {
     const layers: TextLayer[] = [];
@@ -46,15 +35,13 @@ export class NativeInputParser extends NodeParser<NodeType.Text> {
       candidates.find((layer) => this.isValue(layer)) ??
       candidates[0];
     const typingStyle = value ?? layers.find((layer) => layer.parent === placeholder?.parent && this.isValue(layer));
+    const labelLayer = visible.find((layer) => this.isLabel(layer))?.node;
     return {
       anchor: (placeholder ?? value)?.node,
       placeholder: placeholder?.node,
       value: value?.node,
       typography: (typingStyle ?? placeholder)?.node,
-      label:
-        visible.find((layer) => this.isLabel(layer))?.node.content.trim() ||
-        placeholder?.node.content.trim() ||
-        "Input",
+      labelLayer,
     };
   }
 
@@ -117,68 +104,143 @@ export class NativeInputParser extends NodeParser<NodeType.Text> {
   }
 
   /**
-   * Converts the chosen text layer into the native input without inheriting placeholder typography.
-   * @param {InputLayers} input - The native input model.
-   * @param {TemplateElement} layer - The base template of the input anchor.
-   * @param {StyleLookup} getStyles - Resolves the text layers' authored styles.
-   * @returns {TemplateElement} The native input in the anchor's position.
+   * Makes the existing text layer editable and keeps its authored content and styles.
+   *
+   * @param {InputLayers} input The text input model.
+   * @param {TemplateElement} layer The styled text and markup of the input anchor.
+   * @param {StyleLookup} getStyles Resolves the text layers' authored styles.
+   * @returns {TemplateElement} The text editor or its placeholder container.
    */
   static renderAnchor(input: InputLayers, layer: TemplateElement, getStyles: StyleLookup): TemplateElement {
-    const layout = Object.fromEntries(
-      Object.entries(layer.styles).filter(([property]) => !TextParser.isTypography(property) && property !== "opacity"),
-    );
-    return this.renderInput(input, layout, getStyles, layer.attributes);
+    const anchor = { ...layer, styles: this.withAuthoredAlignment(input.anchor, layer.styles) };
+    return input.placeholder ? this.renderPlaceholderField(input, anchor, getStyles) : this.renderEditor(input, anchor);
   }
 
   /**
-   * Renders an input with separate entered value and placeholder styles.
-   * @param {InputLayers} input - The native input model.
-   * @param {CssRules} layout - The positioning and geometry of the input.
-   * @param {StyleLookup} getStyles - Resolves the text layers' authored styles.
-   * @param {Record<string, string>} attributes - Attributes to retain from the anchor.
-   * @returns {TemplateElement} The native text input.
+   * Adds an empty editor when the component has no text layer to use as an anchor.
+   *
+   * @param {InputLayers} input The text input model.
+   * @returns {TemplateElement} An accessible editor with no authored value.
    */
-  static renderInput(
-    input: InputLayers,
-    layout: CssRules,
-    getStyles: StyleLookup,
-    attributes: Record<string, string> = {},
-  ): TemplateElement {
-    const typography = input.typography ? this.typography(getStyles(input.typography)) : {};
-    const target = input.placeholder ? "placeholder" : "value";
-    const layer = input.placeholder ?? input.value;
-    const value = layer?.content ?? "";
-    const element: TemplateElement = {
-      key: "native-input",
-      tag: "input",
-      attributes: { ...attributes, type: "text", "data-figma-input": "", "aria-label": input.label, [target]: value },
-      styles: { ...inputReset, ...layout, ...typography },
+  static renderEmpty(input: InputLayers): TemplateElement {
+    return this.renderEditor(input, {
+      key: "editable-value",
+      tag: "span",
+      attributes: {},
+      styles: { width: "100%", "min-height": "1lh" },
       content: "",
       children: [],
-      text: {
-        label: layer?.name?.trim() || (target === "placeholder" ? "Placeholder" : "Value"),
-        value,
-        target,
-        nodeId: layer?.id,
-      },
-    };
-    if (input.placeholder) {
-      element.placeholderStyles = { opacity: "1", ...this.typography(getStyles(input.placeholder), true) };
-    }
-    return element;
+    });
   }
 
   /**
-   * Extracts text styling without carrying layout declarations into an input.
-   * @param {CssRules} rules - The source text layer's styles.
-   * @param {boolean} includeOpacity - Whether to retain the authored placeholder opacity.
-   * @returns {CssRules} The input or placeholder typography.
+   * Adds the editable behavior to a text span.
+   *
+   * @param {InputLayers} input The text input model.
+   * @param {TemplateElement} layer The authored or empty text span.
+   * @returns {TemplateElement} A single-line plain-text editor.
    */
-  private static typography(rules: CssRules, includeOpacity = false): CssRules {
+  private static renderEditor(input: InputLayers, layer: TemplateElement): TemplateElement {
+    const value = layer.text?.value ?? "";
+    return {
+      ...layer,
+      attributes: {
+        ...layer.attributes,
+        "data-figma-input": "",
+        contenteditable: "plaintext-only",
+        role: "textbox",
+        "aria-multiline": "false",
+      },
+      text: {
+        label: layer.text?.label ?? input.typography?.name?.trim() ?? "Value",
+        value,
+        target: "value",
+        nodeId: layer.text?.nodeId,
+      },
+    };
+  }
+
+  /**
+   * Keeps the styled placeholder and editor in the same position while maintaining their own typography.
+   *
+   * @param {InputLayers} input The text input model.
+   * @param {TemplateElement} layer The authored placeholder span and its text runs.
+   * @param {StyleLookup} getStyles Resolves the text layers' authored styles.
+   * @returns {TemplateElement} The original layout layer containing the editor and placeholder.
+   */
+  private static renderPlaceholderField(
+    input: InputLayers,
+    layer: TemplateElement,
+    getStyles: StyleLookup,
+  ): TemplateElement {
+    const { opacity, ...layout } = layer.styles;
+    const typography = input.typography
+      ? this.withAuthoredAlignment(input.typography, getStyles(input.typography))
+      : {};
+    const field = {
+      key: "editable-field",
+      tag: "span",
+      attributes: { "data-figma-input-field": "" },
+      styles: { display: "grid", "min-width": "0" },
+      content: "",
+      children: [
+        this.renderEditor(input, {
+          key: "editable-value",
+          tag: layer.tag,
+          attributes: {},
+          styles: { ...this.typography(typography), "grid-area": "1 / 1", "min-height": "1lh" },
+          content: "",
+          children: [],
+        }),
+        {
+          key: "editable-placeholder",
+          tag: layer.tag,
+          attributes: { "data-figma-placeholder": "", "aria-hidden": "true" },
+          styles: {
+            "grid-area": "1 / 1",
+            "pointer-events": "none",
+            visibility: "var(--figmatic-placeholder-visibility, visible)",
+            ...(opacity === undefined ? {} : { opacity }),
+          },
+          content: layer.content,
+          children: layer.children,
+          text: layer.text && { ...layer.text, target: "placeholder" as const },
+          textRuns: layer.textRuns,
+        },
+      ],
+    };
+    return { ...layer, content: "", styles: layout, text: undefined, textRuns: undefined, children: [field] };
+  }
+
+  /**
+   * Preserves text alignment set directly on this layer when it differs from its saved style.
+   *
+   * @param {TextNode | undefined} node Figma text layer whose alignment is rendered.
+   * @param {CssRules} styles Existing styles, including shared style and variable references.
+   * @returns {CssRules} Styles with any local alignment overriding the saved style.
+   */
+  private static withAuthoredAlignment(node: TextNode | undefined, styles: CssRules): CssRules {
+    const local = node?.definition.style;
+    if (!node || !local) return styles;
+    const shared = getNodeTextStyles(node.definition);
+    const horizontal =
+      local.textAlignHorizontal !== shared?.textAlignHorizontal ? local.textAlignHorizontal : undefined;
+    const vertical = local.textAlignVertical !== shared?.textAlignVertical ? local.textAlignVertical : undefined;
+    if (!horizontal && !vertical) return styles;
+    const alignment = parseTextStyles({ textAlignHorizontal: horizontal, textAlignVertical: vertical });
+    if (vertical === TextAlignVertical.Top) alignment.set("align-content", "start");
+    return { ...styles, ...Object.fromEntries(alignment) };
+  }
+
+  /**
+   * Extracts entered-text styling without copying the source layer's placement.
+   *
+   * @param {CssRules} rules The source text layer's styles.
+   * @returns {CssRules} The entered text typography.
+   */
+  private static typography(rules: CssRules): CssRules {
     return Object.fromEntries(
-      Object.entries(rules).filter(
-        ([property]) => TextParser.isTypography(property) || (includeOpacity && property === "opacity"),
-      ),
+      Object.entries(rules).filter(([property]) => TextParser.isTypography(property) || property === "align-content"),
     );
   }
 }

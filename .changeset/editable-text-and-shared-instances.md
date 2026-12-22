@@ -1,0 +1,6 @@
+---
+"@mcastiello/figmatic-html-plugin": minor
+"@mcastiello/figmatic-html-storybook-plugin": patch
+---
+
+Preserve the styling of Figma input text layers with accessible contenteditable textboxes. Reuse matching named layers, including child component placements, across variants. Keep authored styles, flex order, and overrides on the same elements, and hide layers absent from a variant through CSS. Generate empty text layers with reactive properties and keep Figma sample copy in Storybook, where it follows the selected variant and its instances. Omit empty variant attribute entries so each shared layer can fall back to its defaults. Keep one editor with the authored alignment and handle input and interaction states through CSS. Expose readable variant classes, use compact aliases in generated CSS, and keep forced visual-state styles in Storybook. Keep textbox values and preview copy consistent across CSS interaction states. Track the active CSS row only when it changes attributes, child instances, or editor layout. Format Storybook component titles as spaced, capitalized words. Add boolean Playground controls for invalid, required, readonly, and disabled when the root component has an authored variant for that state.

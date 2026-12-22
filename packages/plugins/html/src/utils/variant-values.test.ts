@@ -32,10 +32,35 @@ describe("parseVariantValue", () => {
     expect(
       parseVariantValue("Default; Empty; Open; :default; :empty; :open; :not(.disabled); ::before; :Pressed"),
     ).toEqual({
-      values: ["Default", "Empty", "Open", ":not(.disabled)", "::before", ":Pressed"],
-      pseudoClasses: ["default", "empty", "open"],
+      values: ["Default", "Open", ":not(.disabled)", "::before", ":Pressed"],
+      pseudoClasses: ["empty", "default", "open"],
     });
   });
+  test("recognizes the complete input and interaction state list as CSS", () => {
+    expect(
+      parseVariantValue(
+        "invalid; valid; required; readonly; disabled; hover; active; link; visited; focus; blur; checked; empty; Read only",
+      ),
+    ).toEqual({
+      values: [],
+      pseudoClasses: [
+        "invalid",
+        "valid",
+        "required",
+        "read-only",
+        "disabled",
+        "hover",
+        "active",
+        "link",
+        "visited",
+        "focus",
+        "blur",
+        "checked",
+        "empty",
+      ],
+    });
+  });
+
   test("preserves punctuation outside the separator", () => {
     expect(parseVariantValue("Warm, bright; Blue = green / gold; Hover")).toEqual({
       values: ["Warm, bright", "Blue = green / gold"],

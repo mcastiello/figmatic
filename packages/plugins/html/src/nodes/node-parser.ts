@@ -152,6 +152,7 @@ export class NodeParser<Type extends keyof NodesMap> extends Parser<Type> {
     const rules = options.graphic ? getNodeRules(node, true) : this.renderRules(node, parsed, options.styleTokens);
     const element = {
       key: code?.key ?? JSON.stringify([node.type, node.name ?? ""]),
+      name: node.name,
       tag: parsed?.markup.tag || (node.type === NodeType.Text ? "span" : "div"),
       attributes: this.renderAttributes(node, parsed, options),
       styles: { ...rules, ...placement, ...(!options.renderable ? { display: "none" } : {}) },

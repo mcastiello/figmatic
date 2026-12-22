@@ -11,13 +11,13 @@ import type {
   TextControl,
   TemplateElement,
 } from "../types";
-import { escapeVariantAttributeValue } from "../utils/variant-attribute";
+import { escapeHtml, escapeVariantAttributeValue } from "../utils/variant-attribute";
 import type { ComponentRegistry } from "../component-registry";
 import { identifier, uniqueIdentifier, uniqueNames } from "../utils/export-names";
 import { resolveImageFills } from "../utils/image-fills";
 import { InstanceParser } from "../nodes/instance-parser";
 import { instanceStyleCss } from "../utils/instance-style-css";
-import { templateLiteral } from "../utils/source-template";
+import { templateAttributeKey, templateLiteral } from "../utils/source-template";
 import { TextParser } from "../nodes/text-parser";
 
 const runtimeImport = "@mcastiello/figmatic-html-plugin/component";
@@ -25,6 +25,7 @@ export const defaultPackageJsonImport = "../../package.json";
 const reservedClassNames = [
   "CustomElementConstructor",
   "FigmaticComponent",
+  "FigmaticInputComponent",
   "HTMLElement",
   "HTMLTemplateElement",
   "InstanceType",
@@ -49,7 +50,6 @@ type VariantCode = {
   options: string[];
   defaults: string[];
   type: string;
-  selection: string[];
 };
 
 type ChildCode = {
@@ -101,13 +101,14 @@ export class ComponentModuleParser {
     getParsedNode: ParsedNodeLookup,
     packageJsonImport?: string,
   ): ParsedComponent {
-    const { target, template, selectors } = prepared;
+    const { target, template } = prepared;
     const names = this.#names(componentName);
     const variants = this.#variantCode(prepared, names);
     const imports = this.#importContext(prepared, names, variants);
     const children = this.#childCode(prepared, names, imports);
     const templateImports = this.#templateImports(prepared, registry, imports);
     const fields = this.#textBindings(template.texts);
+    const runtimeClass = template.hasInput ? "FigmaticInputComponent" : "FigmaticComponent";
     const paintBindings = this.#paintBindings(prepared, registry, getParsedNode);
     const manifest = packageJsonImport ?? "../".repeat(target.module.split("/").length - 1) + defaultPackageJsonImport;
     const css = this.#styles(prepared, registry);
@@ -117,26 +118,31 @@ export class ComponentModuleParser {
       code: {
         [HtmlCode.Module]: [target.module],
         [HtmlCode.ClassName]: [target.className],
+        [HtmlCode.RuntimeClass]: [runtimeClass],
         [HtmlCode.TagName]: [JSON.stringify(target.tag)],
         [HtmlCode.TemplateName]: [names.template],
         [HtmlCode.StylesName]: [names.styles],
         [HtmlCode.VariantType]: [variants.type],
         [HtmlCode.ChildType]: [children.type],
-        [HtmlCode.Imports]: this.#importStatements(templateImports, manifest),
+        [HtmlCode.Imports]: this.#importStatements(templateImports, manifest, runtimeClass),
         [HtmlCode.Declarations]: [...variants.declarations, ...children.declarations],
         [HtmlCode.Locals]: templateImports.locals,
         [HtmlCode.Html]: [this.#markup(template.html, templateImports)],
         [HtmlCode.Css]: [css],
         [HtmlCode.VariantOptions]: variants.options,
-        [HtmlCode.VariantSelectors]: selectors
-          ? [`const variantSelectors = ${JSON.stringify(selectors)} as const;`, ""]
-          : [],
-        [HtmlCode.Attributes]: this.#attributeCode(prepared, names, paintBindings, fields, variants.enums),
+
+        [HtmlCode.Attributes]: [
+          ...this.#attributeCode(prepared, names, paintBindings, fields, variants.enums),
+          ...this.#instanceAttributeCode(template.instanceAttributes, templateImports),
+          ...(template.tracksVariantState
+            ? ["  protected static override readonly hasInteractiveVariants = true;"]
+            : []),
+        ],
         [HtmlCode.Defaults]: variants.defaults,
         [HtmlCode.TextMethods]: fields.flatMap(({ property, binding }) =>
           TextParser.sourceAccessors(property, binding.attribute),
         ),
-        [HtmlCode.VariantMethods]: this.#variantMethods(variants.selection, Boolean(selectors)),
+        [HtmlCode.VariantMethods]: variants.options.length ? [this.#variantOptionsMethod()] : [],
       },
     };
   }
@@ -181,15 +187,21 @@ ${Array.from(values, ([label, member]) => `  ${member} = ${JSON.stringify(label)
   #variantCode(prepared: PreparedComponent, names: ModuleNames): VariantCode {
     const { dimensions, defaults, plan } = prepared;
     const enums = uniqueNames(dimensions.keys());
-    const baseline = plan.options.findIndex((values) => values !== undefined);
     if (!enums.size) {
       return {
         enums,
         declarations: [],
-        options: [],
+        options:
+          plan.interactive || plan.options.length > 1
+            ? [
+                "const variantOptions = [" +
+                  plan.options.map((values) => (values ? "{}" : "undefined")).join(", ") +
+                  "] as const;",
+                "",
+              ]
+            : [],
         defaults: ["    super();"],
         type: "Record<never, never>",
-        selection: baseline > 0 ? [`    return ${baseline};`] : [],
       };
     }
 
@@ -209,7 +221,6 @@ ${Array.from(values, ([label, member]) => `  ${member} = ${JSON.stringify(label)
       options: ["const variantOptions = [", ...options, "] as const;", ""],
       defaults: initial.length ? ["    super({", ...initial, "    });"] : ["    super();"],
       type: names.variantMap,
-      selection: ["    return this.matchVariant(variantOptions);"],
     };
   }
 
@@ -446,12 +457,13 @@ export type ${names.childMap} = {
    * Writes the runtime, manifest, and child imports.
    * @param {TemplateImports} imports Referenced child imports.
    * @param {string} manifest Relative package manifest path.
+   * @param {string} runtimeClass Component runtime for the generated class.
    * @returns {string[]} Module imports in output order.
    */
-  #importStatements(imports: TemplateImports, manifest: string): string[] {
+  #importStatements(imports: TemplateImports, manifest: string, runtimeClass: string): string[] {
     const escape = imports.escapesAttribute ? ", escapeVariantAttributeValue" : "";
     return [
-      `import { FigmaticComponent, getComponentTag${escape} } from ${JSON.stringify(runtimeImport)};`,
+      `import { ${runtimeClass}, getComponentTag${escape} } from ${JSON.stringify(runtimeImport)};`,
       `import $manifest from ${JSON.stringify(manifest)} with { type: "json" };`,
       ...imports.statements,
     ];
@@ -465,7 +477,7 @@ export type ${names.childMap} = {
    */
   #markup(html: string, imports: TemplateImports): string {
     if (!html) return templateLiteral("");
-    return `${templateLiteral(`\n${html}\n`, imports.tags, imports.attributes)}.trim().replace(/>\\n *(?=<)/g, ">")`;
+    return templateLiteral(`\n${html}\n`, imports.tags, imports.attributes);
   }
 
   /**
@@ -481,12 +493,14 @@ export type ${names.childMap} = {
       template.css,
       templates.map(({ element }) => element),
       registry.instanceStyles,
+      template.instances,
+      prepared.plan.selectors,
     );
     const css = resolveImageFills(scopedCss, registry.imageFills);
     if (!css) return templateLiteral("");
-    return `${templateLiteral(`\n${css}\n`)
+    return templateLiteral(`\n${css}\n`)
       .replaceAll(`@scope (${target.tag})`, "@scope (${$tag})")
-      .replaceAll(`to (:scope ${target.tag})`, "to (:scope ${$tag})")}.trim()`;
+      .replaceAll(`to (:scope ${target.tag})`, "to (:scope ${$tag})");
   }
 
   /**
@@ -498,20 +512,18 @@ export type ${names.childMap} = {
     type Field = {
       property: string;
       targets: Map<string, FigmaticTextBinding["targets"][number]>;
-      defaults: Record<number, string>;
     };
     const fields = new Map<string, Field>();
-    variants.forEach((texts, variant) => {
-      for (const { id, attribute, property, target, value } of texts) {
-        const field: Field = fields.get(attribute) ?? { property, targets: new Map(), defaults: {} };
-        field.targets.set(id, { id, target, value });
-        field.defaults[variant] = value;
+    for (const texts of variants) {
+      for (const { id, attribute, property, target } of texts) {
+        const field: Field = fields.get(attribute) ?? { property, targets: new Map() };
+        field.targets.set(id, { id, target });
         fields.set(attribute, field);
       }
-    });
-    return Array.from(fields, ([attribute, { property, targets, defaults }]) => ({
+    }
+    return Array.from(fields, ([attribute, { property, targets }]) => ({
       property,
-      binding: { attribute, targets: [...targets.values()], defaults },
+      binding: { attribute, targets: [...targets.values()] },
     }));
   }
 
@@ -606,37 +618,49 @@ export type ${names.childMap} = {
   }
 
   /**
-   * Writes optional variant selection and selector methods.
-   * @param {readonly string[]} selection Body of the selection method.
-   * @param {boolean} selectors Whether scoped variant selectors exist.
-   * @returns {string[]} Optional class methods.
+   * Writes variant-specific attributes for shared layers and child instances.
+   *
+   * @param {PreparedComponent["template"]["instanceAttributes"]} variants Child attributes by variant and slot.
+   * @param {TemplateImports} imports Bindings for generated child variant enums.
+   * @returns {string[]} Static members for component instance overrides.
    */
-  #variantMethods(selection: readonly string[], selectors: boolean): string[] {
-    return [
-      ...(selection.length
-        ? [
-            /* language=TypeScript */ `
+  #instanceAttributeCode(
+    variants: PreparedComponent["template"]["instanceAttributes"],
+    imports: TemplateImports,
+  ): string[] {
+    if (!variants || !Object.keys(variants).length) return [];
+    const rows = Object.entries(variants).flatMap(([variant, slots]) => [
+      `    ${variant}: {`,
+      ...Object.entries(slots).flatMap(([slot, { tag, attributes }]) => [
+        `      ${JSON.stringify(slot)}: {`,
+        ...Object.entries(attributes).map(([name, value]) => {
+          const enums = imports.attributes.get(templateAttributeKey(tag, name, escapeHtml(value)));
+          const expression = enums?.length
+            ? enums.length === 1
+              ? enums[0]
+              : `[${enums.join(", ")}].join(",")`
+            : JSON.stringify(value);
+          return `        ${JSON.stringify(name)}: ${expression},`;
+        }),
+        "      },",
+      ]),
+      "    },",
+    ]);
+    return ["  protected static override readonly instanceAttributes = {", ...rows, "  } as const;"];
+  }
+
   /**
-   * Selects the best matching authored variant.
-   * @returns {number} Selected variant index.
+   * Writes the getter used by the shared runtime to select a row and its CSS classes.
+   * @returns {string} The generated variant-options getter.
    */
-  protected override selectVariant(): number {
-${selection.join("\n")}
-  }`,
-          ]
-        : []),
-      ...(selectors
-        ? [
-            /* language=TypeScript */ `
+  #variantOptionsMethod(): string {
+    return /* language=TypeScript */ `
   /**
-   * Reads the scoped selectors for the authored variants.
-   * @returns {readonly (readonly string[])[]} Selectors by variant index.
+   * Reads selectable rows in authored variant order.
+   * @returns {typeof variantOptions} Authored options for the runtime.
    */
-  protected override get variantSelectors(): readonly (readonly string[])[] {
-    return variantSelectors;
-  }`,
-          ]
-        : []),
-    ];
+  protected override get variantOptions(): typeof variantOptions {
+    return variantOptions;
+  }`;
   }
 }

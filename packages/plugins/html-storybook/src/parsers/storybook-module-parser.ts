@@ -1,6 +1,6 @@
 import type { HtmlComponentDescription } from "@mcastiello/figmatic-html-plugin";
 import { StoryCode, type ParsedStory, type Playground, type PlaygroundControls, type StoryVariant } from "../types";
-import { capitalizeWord, storyNameWords, uniqueName } from "../utils";
+import { capitalizeWord, formatStoryTitle, storyNameWords, uniqueName } from "../utils";
 import { PlaygroundParser } from "./playground-parser";
 
 type StoryLocation = { name: string; title: string; importPath: string };
@@ -23,7 +23,7 @@ export class StorybookModuleParser {
       ? description.variants
       : [{ name: "Default", selections: {}, texts: [] }];
     const playground = this.#playground(description, variants);
-    const controls = new PlaygroundParser(playground).parse(variants);
+    const controls = new PlaygroundParser(playground).parse(variants, description.pseudoClasses);
     return {
       name,
       styles: { name, rules: {} },
@@ -31,7 +31,7 @@ export class StorybookModuleParser {
       code: {
         [StoryCode.Imports]: this.#imports(description.className, importPath),
         [StoryCode.Metadata]: this.#metadata(description.tagName, title, hasBackground),
-        [StoryCode.Context]: this.#context(playground, controls, variants),
+        [StoryCode.Context]: this.#context(playground, controls, variants, description.visualCss),
         [StoryCode.Background]: background,
         [StoryCode.Playground]: this.#playgroundStory(controls.argTypes, hasBackground),
         [StoryCode.Visuals]: this.#visualStories(variants, hasBackground),
@@ -50,9 +50,10 @@ export class StorybookModuleParser {
     const directory = componentPath.slice(0, componentPath.lastIndexOf("/") + 1);
     const componentName = componentPath.slice(directory.length).replace(/\.[^.]+$/, "") || "component";
     const page = description.pageName ?? directory.slice(0, -1);
+    const componentTitle = formatStoryTitle(description.displayName ?? description.name);
     return {
       name: `${directory}${componentName}.stories.js`,
-      title: [page, description.displayName ?? description.name].filter(Boolean).join("/"),
+      title: [page, componentTitle].filter(Boolean).join("/"),
       importPath: `./${componentName}.js`,
     };
   }
@@ -73,7 +74,11 @@ export class StorybookModuleParser {
             defaults: variants[0].selections,
             variantAttributes: description.variantAttributes,
             choices: variants[0].selections,
-            variants: variants.map(({ selections, texts }) => ({ selections, texts, instances: [] })),
+            variants: variants.map(({ selections, texts }) => ({
+              selections,
+              texts: texts.filter(({ instances }) => !instances?.length),
+              instances: [],
+            })),
           },
         },
       }
@@ -116,22 +121,38 @@ export class StorybookModuleParser {
    * @param {Playground} playground Component graph.
    * @param {PlaygroundControls} controls Parsed controls and initial values.
    * @param {readonly StoryVariant[]} variants Authored variant snapshots.
+   * @param {string | undefined} visualCss Styles for fixed Visuals states.
    * @returns {string[]} JavaScript declarations used by the render functions.
    */
-  #context(playground: Playground, controls: PlaygroundControls, variants: readonly StoryVariant[]): string[] {
+  #context(
+    playground: Playground,
+    controls: PlaygroundControls,
+    variants: readonly StoryVariant[],
+    visualCss: string | undefined,
+  ): string[] {
+    const css = visualCss?.trim().replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
     const snapshots = variants.map(({ selections, modes, visual, texts, fillSize, size }) => ({
       selections,
       modes,
       visual,
       fillSize,
       size,
-      texts: texts.map(({ attribute, instances, value }) => ({ attribute, instances, value })),
+      texts: texts.map(({ attribute, id, instances, runs, target, value }) => ({
+        attribute,
+        instances,
+        value,
+        ...(runs?.length ? { id, runs } : {}),
+        ...(target !== "text" ? { target } : {}),
+      })),
     }));
     return [
       /* language=JavaScript */ `const $playground = ${JSON.stringify(playground)};`,
       /* language=JavaScript */ `const $groups = ${JSON.stringify(controls.groups)};`,
       /* language=JavaScript */ `const $defaults = ${JSON.stringify(controls.args)};`,
       /* language=JavaScript */ `const $authored = ${JSON.stringify(snapshots)};`,
+      css
+        ? /* language=JavaScript */ `const $visualCss = /* language=CSS */ \`\n${css}\n\`.trim();`
+        : 'const $visualCss = "";',
     ];
   }
 

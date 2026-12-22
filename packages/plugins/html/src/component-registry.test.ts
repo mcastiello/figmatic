@@ -1,4 +1,4 @@
-import { Figmatic, NodeType } from "@mcastiello/figmatic";
+import { Figmatic, NodeType, NodesCollection } from "@mcastiello/figmatic";
 import { ComponentRegistry } from "./component-registry";
 
 test("assigns unique component paths and resolves a set variant to its registered component", async () => {
@@ -15,6 +15,28 @@ test("assigns unique component paths and resolves a set variant to its registere
             { id: "primary", name: "Button", type: NodeType.Component },
             { id: "secondary", name: "Button", type: NodeType.Component },
             {
+              id: "localizable",
+              name: "Labelled",
+              type: NodeType.Component,
+              children: [{ id: "caption", type: NodeType.Text, name: "Caption", characters: "This stays live" }],
+            },
+            {
+              id: "parent",
+              name: "Container",
+              type: NodeType.Component,
+              children: [
+                { id: "caption-instance", type: NodeType.Instance, componentId: "localizable" },
+                {
+                  id: "override-instance",
+                  type: NodeType.Instance,
+                  componentId: "primary",
+                  children: [{ id: "Ioverride;hidden", type: NodeType.Text, characters: "Overridden caption" }],
+                },
+                { id: "decoration", type: NodeType.Vector },
+                { id: "hidden-label", type: NodeType.Text, visible: false },
+              ],
+            },
+            {
               id: "set",
               name: "Switch",
               type: NodeType.ComponentSet,
@@ -27,6 +49,8 @@ test("assigns unique component paths and resolves a set variant to its registere
     components: {
       primary: { name: "Button", key: "primary", description: "" },
       secondary: { name: "Button", key: "secondary", description: "" },
+      localizable: { name: "Labelled", key: "localizable", description: "" },
+      parent: { name: "Container", key: "parent", description: "" },
       variant: { name: "State=On", key: "variant", description: "", componentSetId: "set" },
     },
     componentSets: { set: { name: "Switch", key: "set", description: "" } },
@@ -55,6 +79,12 @@ test("assigns unique component paths and resolves a set variant to its registere
     expect(registry.owner("variant")).toBe("set");
     expect(registry.get("variant")).toBeUndefined();
     expect(registry.source("set")?.variantNodes.map(({ id }) => id)).toEqual(["variant"]);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("localizable")!)).toBe(true);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("parent")!)).toBe(true);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("caption-instance")!)).toBe(true);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("override-instance")!)).toBe(true);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("decoration")!)).toBe(false);
+    expect(registry.requiresLiveMarkup(NodesCollection.get("hidden-label")!)).toBe(false);
   } finally {
     Figmatic.clear();
     if (originalFetch) Object.defineProperty(globalThis, "fetch", originalFetch);

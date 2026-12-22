@@ -3,11 +3,12 @@ import { join, relative } from "node:path";
 
 const outputs = new Map([
   ["storybook", ["dist", "storybook"]],
+  ["components", ["dist", "components"]],
   ["generated", ["src", "generated"]],
 ]);
 
 const output = outputs.get(process.argv[2]);
-if (!output) throw new Error("Choose the storybook or generated output to clean.");
+if (!output) throw new Error("Choose the storybook, components, or generated output to clean.");
 
 const target = join(await realpath(import.meta.dirname), ...output);
 try {

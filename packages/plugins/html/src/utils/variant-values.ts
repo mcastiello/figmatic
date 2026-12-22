@@ -2,8 +2,10 @@ const pseudoClasses = new Set([
   "active",
   "any-link",
   "autofill",
+  "blur",
   "checked",
   "disabled",
+  "empty",
   "enabled",
   "first-child",
   "first-of-type",
@@ -17,6 +19,7 @@ const pseudoClasses = new Set([
   "invalid",
   "last-child",
   "last-of-type",
+  "link",
   "only-child",
   "only-of-type",
   "optional",
@@ -30,20 +33,11 @@ const pseudoClasses = new Set([
   "user-invalid",
   "user-valid",
   "valid",
-]);
-
-// Require a colon for common design labels such as Default and Empty.
-const explicitPseudoClasses = new Set([
-  "default",
-  "empty",
-  "link",
-  "modal",
-  "open",
-  "root",
-  "scope",
-  "target",
   "visited",
 ]);
+
+// These design labels still need a colon to select their CSS meaning.
+const explicitPseudoClasses = new Set(["default", "modal", "open", "root", "scope", "target"]);
 
 /**
  * Splits authored property values into selections and CSS pseudo classes.
@@ -61,7 +55,8 @@ export function parseVariantValue(value: string, separator = ";"): { values: str
     if (!token) continue;
 
     const explicit = token.startsWith(":");
-    const pseudo = token.replace(/^:\s*/, "").toLowerCase().replace(/\s+/g, "-");
+    const normalized = token.replace(/^:\s*/, "").toLowerCase().replace(/\s+/g, "-");
+    const pseudo = normalized === "readonly" ? "read-only" : normalized;
     if (pseudoClasses.has(pseudo) || (explicit && explicitPseudoClasses.has(pseudo))) {
       states.add(pseudo);
     } else {

@@ -1,5 +1,5 @@
 import type { FigmaticTextBinding } from "./types";
-import { FigmaticComponent, formatVariantAttributeValue, getComponentTag } from "./component";
+import { FigmaticComponent, FigmaticInputComponent, formatVariantAttributeValue, getComponentTag } from "./component";
 
 test("keeps versioned tags in kebab case and distinguishes package versions", () => {
   expect(getComponentTag("FigmaticProductTile", "2.4.6")).toBe("figmatic-product-tile-v2-4-6");
@@ -468,7 +468,7 @@ test("requires every combined value and prefers more specific matches before req
   expect(component.className).toBe("fv1");
 });
 
-test("looks up children and text defaults through the matching pseudo state without mounting again", () => {
+test("uses selected text and the active CSS row for child lookups without remounting", () => {
   const component = new TestPseudo();
   component.tabIndex = 0;
   document.body.append(component);
@@ -478,13 +478,14 @@ test("looks up children and text defaults through the matching pseudo state with
 
   component.focus();
   expect(component.className).toBe("fv0");
-  expect(component.caption).toBe("Active caption");
+  expect(component.caption).toBe("Default caption");
+  expect(component.querySelector('[data-figma-text="t1"]')?.textContent).toBe("Default caption");
   expect(component.getChildInstance(ChildName.Leading)).toBe(focused);
 
   component.caption = "Override";
   expect(component.caption).toBe("Override");
   component.caption = null;
-  expect(component.caption).toBe("Active caption");
+  expect(component.caption).toBe("Default caption");
   component.setVariant(VariantType.State, [State.Active]);
   expect(component.className).toBe("fv2");
   expect(component.getChildInstance(ChildName.Leading)).toBe(resting);
@@ -755,6 +756,61 @@ test("changes one instance's paints and restores authored inline or class styles
   expect(vector?.style.fill).toBe("");
 });
 
+test("keeps paint overrides on their authored source when a shared layer changes variants", () => {
+  const template = htmlTemplate(/* language=HTML */ `
+    <div data-figma-layer-slot="l0" style="background-color: blue"></div>
+    <svg><path data-figma-layer-slot="l1" stroke="black"></path></svg>
+  `);
+  class VariantPaints extends FigmaticComponent<{ Size: "Small" | "Large" }> {
+    protected static override readonly instanceAttributes = {
+      0: { l0: { "data-figma-layer": "small" }, l1: { d: "M0 0H8", "data-figma-layer": "short" } },
+      1: { l0: { "data-figma-layer": "large" }, l1: { d: "M0 0H16", "data-figma-layer": "long" } },
+    };
+
+    protected static override readonly paintAttributes = {
+      "data-paint-small": { layer: "small", property: "background" },
+      "data-paint-large": { layer: "large", property: "background" },
+      "data-paint-short": { layer: "short", property: "stroke" },
+    } as const;
+
+    protected override get template(): HTMLTemplateElement {
+      return template;
+    }
+
+    protected override selectVariant(): number {
+      return this.getVariant("Size").includes("Large") ? 1 : 0;
+    }
+  }
+
+  customElements.define("test-shared-variant-paints", VariantPaints);
+  const component = new VariantPaints();
+  component.setAttribute("data-paint-small", "red");
+  component.setAttribute("data-paint-large", "green");
+  component.setAttribute("data-paint-short", "purple");
+  document.body.append(component);
+
+  const box = component.querySelector("div");
+  const path = component.querySelector("path");
+  expect(box?.style.backgroundColor).toBe("red");
+  expect(path?.style.stroke).toBe("purple");
+
+  component.setVariant("Size", ["Large"]);
+  expect(component.querySelector("div")).toBe(box);
+  expect(component.querySelector("path")).toBe(path);
+  expect(box?.style.backgroundColor).toBe("green");
+  expect(path?.getAttribute("d")).toBe("M0 0H16");
+  expect(path?.getAttribute("stroke")).toBe("black");
+  expect(path?.style.stroke).toBe("");
+
+  component.setAttribute("data-paint-small", "orange");
+  component.removeAttribute("data-paint-large");
+  expect(box?.style.backgroundColor).toBe("blue");
+  component.setVariant("Size", ["Small"]);
+  expect(box?.style.backgroundColor).toBe("orange");
+  expect(path?.getAttribute("d")).toBe("M0 0H8");
+  expect(path?.style.stroke).toBe("purple");
+});
+
 test("reacts to SVG fill and stroke attributes while retaining presentation fallbacks and child ownership", () => {
   const template = htmlTemplate(`
     <svg data-figma-export-svg>
@@ -862,5 +918,358 @@ test("scopes local SVG IDs separately for repeated markup and component clones",
   } finally {
     first.remove();
     second.remove();
+  }
+});
+
+const editableFieldTemplate = htmlTemplate(/* language=HTML */ `
+  <span data-figma-input-label data-figma-active="0">Search</span>
+  <span data-figma-input-label data-figma-active="1">Filter</span>
+  <span data-figma-input-field data-figma-active="0">
+    <span data-figma-input data-figma-text="search-value" role="textbox" aria-label="Search">
+      <span class="authored-search">Find</span>
+    </span>
+    <span data-figma-placeholder data-figma-text="search-hint" aria-hidden="true">Keyword</span>
+  </span>
+  <span data-figma-input-field data-figma-active="1">
+    <span data-figma-input data-figma-text="filter-value" role="textbox" aria-label="Filter">
+      <span class="authored-filter">Find all</span>
+    </span>
+    <span data-figma-placeholder data-figma-text="filter-hint" aria-hidden="true">Filter by name</span>
+  </span>
+`);
+
+class TestEditableField extends FigmaticInputComponent<{ State: "Default" | "Filter" }> {
+  static override readonly textBindings = [
+    {
+      attribute: "data-notes",
+      targets: [
+        { id: "search-value", target: "value", value: "Find" },
+        { id: "filter-value", target: "value", value: "Find all" },
+      ],
+      defaults: { 0: "Find", 1: "Find all" },
+    },
+    {
+      attribute: "data-hint",
+      targets: [
+        { id: "search-hint", target: "placeholder", value: "Keyword" },
+        { id: "filter-hint", target: "placeholder", value: "Filter by name" },
+      ],
+      defaults: { 0: "Keyword", 1: "Filter by name" },
+    },
+  ] as const;
+
+  constructor() {
+    super({ State: ["Default"] });
+  }
+
+  protected override get template(): HTMLTemplateElement {
+    return editableFieldTemplate;
+  }
+
+  protected override selectVariant(): number {
+    return this.getVariant("State").includes("Filter") ? 1 : 0;
+  }
+}
+
+customElements.define("test-editable-field", TestEditableField);
+
+test("exposes authored contenteditable text, names, and hint styling", () => {
+  const component = new TestEditableField();
+  document.body.append(component);
+  try {
+    const [editor, alternate] = component.querySelectorAll<HTMLElement>("[data-figma-input]");
+    const [hint, alternateHint] = component.querySelectorAll<HTMLElement>("[data-figma-placeholder]");
+    expect(component.querySelector("input")).toBeNull();
+    expect(component.value).toBe("Find");
+    expect(editor.getAttribute("contenteditable")).toBe("plaintext-only");
+    expect(editor.querySelector(".authored-search")?.textContent).toBe("Find");
+    expect(component.placeholder).toBe("Keyword");
+    expect(editor.getAttribute("aria-placeholder")).toBe("Keyword");
+    expect(document.getElementById(editor.getAttribute("aria-labelledby")!)?.textContent).toBe("Search");
+    expect(hint.style.getPropertyValue("--figmatic-placeholder-visibility")).toBe("hidden");
+
+    component.setAttribute("data-hint", "Search terms");
+    component.setVariant("State", ["Filter"]);
+    expect(component.value).toBe("Find all");
+    expect(component.placeholder).toBe("Search terms");
+    expect(alternateHint.textContent).toBe("Search terms");
+    expect(document.getElementById(alternate.getAttribute("aria-labelledby")!)?.textContent).toBe("Filter");
+
+    component.setAttribute("aria-label", "Find orders");
+    expect(alternate.getAttribute("aria-label")).toBe("Find orders");
+    expect(alternate.hasAttribute("aria-labelledby")).toBe(false);
+
+    component.value = "";
+    expect(alternate.hasAttribute("data-figma-input-empty")).toBe(true);
+    expect(alternateHint.style.getPropertyValue("--figmatic-placeholder-visibility")).toBe("");
+    component.formResetCallback();
+    expect(alternate.querySelector(".authored-filter")?.textContent).toBe("Find all");
+  } finally {
+    component.remove();
+  }
+});
+
+test("supports input editing, range selection, change events, and form semantics", () => {
+  const form = document.createElement("form");
+  const component = new TestEditableField();
+  component.name = "search";
+  form.append(component);
+  document.body.append(form);
+  try {
+    const [first, second] = component.querySelectorAll<HTMLElement>("[data-figma-input]");
+    const input = jest.fn();
+    const change = jest.fn();
+    component.addEventListener("input", input);
+    component.addEventListener("change", change);
+
+    component.focus();
+    expect(document.activeElement).toBe(first);
+    component.select();
+    expect(component.selectionStart).toBe(0);
+    expect(component.selectionEnd).toBe(4);
+    component.setRangeText("Look", 0, 4, "end");
+    expect(component.value).toBe("Look");
+    expect(component.selectionStart).toBe(4);
+    component.blur();
+    expect(change).not.toHaveBeenCalled();
+
+    component.focus();
+    first.textContent = "User\nentry";
+    first.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(input).toHaveBeenCalledTimes(1);
+    expect(component.value).toBe("Userentry");
+    expect(second.textContent).toBe("Userentry");
+    component.setSelectionRange(2, 5);
+    component.setVariant("State", ["Filter"]);
+    expect(document.activeElement).toBe(second);
+    expect(component.selectionStart).toBe(2);
+    expect(component.selectionEnd).toBe(5);
+    expect(change).not.toHaveBeenCalled();
+    component.setVariant("State", ["Default"]);
+    expect(document.activeElement).toBe(first);
+    component.blur();
+    expect(change).toHaveBeenCalledTimes(1);
+
+    component.focus();
+    component.select();
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => "First\nsecond" } });
+    expect(first.dispatchEvent(paste)).toBe(false);
+    expect(component.value).toBe("Firstsecond");
+    expect(input).toHaveBeenCalledTimes(2);
+
+    component.formResetCallback();
+    expect(component.form).toBe(form);
+    expect(component.name).toBe("search");
+    expect(component.value).toBe("Find");
+    component.value = "";
+    component.required = true;
+    expect(component.checkValidity()).toBe(false);
+    expect(first.getAttribute("aria-required")).toBe("true");
+    component.readOnly = true;
+    expect(component.checkValidity()).toBe(true);
+    expect(first.getAttribute("contenteditable")).toBe("false");
+    expect(first.getAttribute("aria-readonly")).toBe("true");
+    component.disabled = true;
+    expect(first.tabIndex).toBe(-1);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    component.focus();
+    expect(document.activeElement).not.toBe(first);
+  } finally {
+    form.remove();
+  }
+});
+
+test("keeps a shared editor and its selection while switching authored text, hints, and accessibility", async () => {
+  const template = htmlTemplate(/* language=HTML */ `
+    <div data-figma-input-field>
+      <span data-figma-input data-figma-text="t0" data-figma-layer-slot="i0" role="textbox"
+        aria-label="Search"><span class="search-text">Find</span></span>
+      <template data-figma-input-content="t0" data-figma-active="0"><span class="search-text">Find</span></template>
+      <template data-figma-input-content="t0" data-figma-active="1"><span class="filter-text">Find all</span></template>
+      <span data-figma-placeholder data-figma-text="t1" aria-hidden="true">Keyword</span>
+      <template data-figma-input-content="t1" data-figma-active="0">Keyword</template>
+      <template data-figma-input-content="t1" data-figma-active="1"><span class="filter-hint">Category</span></template>
+    </div>
+  `);
+  class StableEditableField extends FigmaticInputComponent<{ State: "Default" | "Filter" }> {
+    static override readonly textBindings = [
+      {
+        attribute: "data-notes",
+        targets: [{ id: "t0", target: "value", value: "Find" }],
+        defaults: { 0: "Find", 1: "Find all" },
+      },
+      {
+        attribute: "data-hint",
+        targets: [{ id: "t1", target: "placeholder", value: "Keyword" }],
+        defaults: { 0: "Keyword", 1: "Category" },
+      },
+    ] as const;
+
+    protected static override readonly instanceAttributes = {
+      0: { i0: { "data-figma-input-name": "Search" } },
+      1: { i0: { "data-figma-input-name": "Filter" } },
+    };
+
+    protected override get template(): HTMLTemplateElement {
+      return template;
+    }
+
+    protected static override readonly hasInteractiveVariants = true;
+
+    protected override get variantOptions() {
+      return [{ State: "Default" }, { State: "Filter" }];
+    }
+
+    protected override get styles(): string {
+      return /* language=CSS */ `
+        test-stable-editable-field.v0[aria-invalid="true"] { --figmatic-active-variant: 1; }
+      `;
+    }
+  }
+
+  customElements.define("test-stable-editable-field", StableEditableField);
+  const component = new StableEditableField();
+  document.body.append(component);
+  try {
+    const editor = component.querySelector<HTMLElement>("[data-figma-input]")!;
+    expect(component.value).toBe("Find");
+    expect(editor.querySelector(".search-text")).not.toBeNull();
+
+    component.focus();
+    component.setSelectionRange(1, 3);
+    component.setVariant("State", ["Filter"]);
+    expect(component.classList.contains("v1")).toBe(true);
+    expect(component.querySelector("[data-figma-input]")).toBe(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(component.value).toBe("Find all");
+    expect(editor.querySelector(".filter-text")?.textContent).toBe("Find all");
+    expect(component.querySelector(".filter-hint")?.textContent).toBe("Category");
+    expect(editor.getAttribute("aria-label")).toBe("Filter");
+    expect(component.selectionStart).toBe(1);
+    expect(component.selectionEnd).toBe(3);
+
+    await Promise.resolve();
+    editor.textContent = "Preserved draft";
+    // A native event can reach a microtask checkpoint between its capture and target listeners.
+    component.dispatchEvent(new Event("input"));
+    await Promise.resolve();
+    expect(editor.textContent).toBe("Preserved draft");
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    component.setSelectionRange(3, 5);
+    component.setAttribute("aria-label", "Find orders");
+    component.setVariant("State", ["Default"]);
+    expect(component.value).toBe("Preserved draft");
+    expect(editor.getAttribute("aria-label")).toBe("Find orders");
+    expect(component.selectionStart).toBe(3);
+    expect(component.selectionEnd).toBe(5);
+
+    component.removeAttribute("aria-label");
+    component.setAttribute("aria-invalid", "true");
+    expect(component.classList.contains("v0")).toBe(true);
+    expect(component.classList.contains("variant-state-default")).toBe(true);
+    expect(component.getVariant("State")).toEqual(["Default"]);
+    expect(editor.getAttribute("aria-label")).toBe("Search");
+    expect(editor.getAttribute("aria-placeholder")).toBe("Keyword");
+    expect(component.value).toBe("Preserved draft");
+    component.formResetCallback();
+    expect(editor.querySelector(".search-text")?.textContent).toBe("Find");
+  } finally {
+    component.remove();
+  }
+});
+
+test("renders application-supplied textbox values, hints, and accessible names from empty text slots", () => {
+  const template = htmlTemplate(/* language=HTML */ `
+    <span data-figma-input-label data-figma-text="t0"></span>
+    <div>
+      <span data-figma-input data-figma-text="t1" role="textbox"></span>
+      <span data-figma-placeholder data-figma-text="t2" aria-hidden="true"></span>
+    </div>
+  `);
+  class LocalisedField extends FigmaticInputComponent {
+    static override readonly textBindings = [
+      { attribute: "data-caption", targets: [{ id: "t0", target: "text" }] },
+      { attribute: "data-city", targets: [{ id: "t1", target: "value" }] },
+      { attribute: "data-hint", targets: [{ id: "t2", target: "placeholder" }] },
+    ] as const;
+
+    protected override get template(): HTMLTemplateElement {
+      return template;
+    }
+
+    protected override get styles(): string {
+      return /* language=CSS */ "test-localised-field:hover [data-figma-input] { color: blue; }";
+    }
+  }
+
+  customElements.define("test-localised-field", LocalisedField);
+  const component = new LocalisedField();
+  const hostEvents = jest.spyOn(component, "addEventListener");
+  const readStyle = jest.spyOn(window, "getComputedStyle");
+  document.body.append(component);
+  try {
+    const label = component.querySelector("[data-figma-input-label]")!;
+    const editor = component.querySelector("[data-figma-input]")!;
+    const hint = component.querySelector("[data-figma-placeholder]")!;
+    expect(component.value).toBe("");
+    expect(component.placeholder).toBe("");
+    expect(editor.hasAttribute("aria-labelledby")).toBe(false);
+
+    component.setAttribute("data-caption", "Ciudad");
+    component.setAttribute("data-hint", "Busca una ciudad");
+    expect(editor.getAttribute("aria-labelledby")).toBe(label.id);
+    expect(editor.getAttribute("aria-placeholder")).toBe("Busca una ciudad");
+    expect(hint.textContent).toBe("Busca una ciudad");
+
+    component.setAttribute("data-city", "Madrid");
+    expect(component.value).toBe("Madrid");
+    expect(editor.textContent).toBe("Madrid");
+
+    component.setAttribute("aria-label", "Ciudad de destino");
+    expect(editor.getAttribute("aria-label")).toBe("Ciudad de destino");
+    expect(editor.hasAttribute("aria-labelledby")).toBe(false);
+
+    component.removeAttribute("aria-label");
+    component.removeAttribute("data-caption");
+    component.removeAttribute("data-city");
+    component.removeAttribute("data-hint");
+    expect(editor.hasAttribute("aria-labelledby")).toBe(false);
+    expect(editor.hasAttribute("aria-placeholder")).toBe(false);
+    expect(editor.textContent).toBe("");
+    expect(hint.textContent).toBe("");
+    expect(hostEvents).not.toHaveBeenCalled();
+    expect(readStyle).not.toHaveBeenCalled();
+  } finally {
+    hostEvents.mockRestore();
+    readStyle.mockRestore();
+    component.remove();
+  }
+});
+
+test("reflects empty, placeholder, disabled, and validity states on the textbox host", () => {
+  const component = new TestEditableField();
+  document.body.append(component);
+  try {
+    component.value = "";
+    expect(component.hasAttribute("data-figma-input-empty")).toBe(true);
+    expect(component.hasAttribute("data-figma-input-placeholder-shown")).toBe(true);
+    expect(component.getAttribute("data-figma-input-validity")).toBe("valid");
+
+    component.required = true;
+    expect(component.getAttribute("data-figma-input-validity")).toBe("invalid");
+    component.readOnly = true;
+    expect(component.hasAttribute("data-figma-input-validity")).toBe(false);
+    component.readOnly = false;
+    component.formDisabledCallback(true);
+    expect(component.hasAttribute("data-figma-input-disabled")).toBe(true);
+    expect(component.hasAttribute("data-figma-input-validity")).toBe(false);
+    component.formDisabledCallback(false);
+    component.value = "Draft";
+    expect(component.hasAttribute("data-figma-input-empty")).toBe(false);
+    expect(component.hasAttribute("data-figma-input-placeholder-shown")).toBe(false);
+    expect(component.getAttribute("data-figma-input-validity")).toBe("valid");
+  } finally {
+    component.remove();
   }
 });
