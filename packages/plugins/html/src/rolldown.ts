@@ -25,11 +25,7 @@ const tokensName = "tokens.css";
  * @param {FigmaticComponentsOptions} options Location of the generated sources and size reporting options.
  * @returns {Plugin} Rolldown plugin that supplies entries and transforms their shared assets.
  */
-export function figmaticComponents({
-  componentsDir,
-  packageName,
-  log,
-}: FigmaticComponentsOptions): Plugin {
+export function figmaticComponents({ componentsDir, packageName, log }: FigmaticComponentsOptions): Plugin {
   let directory: string;
   let entries: Map<string, string>;
   let runtime: string;
