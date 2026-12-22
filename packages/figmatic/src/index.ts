@@ -1,0 +1,51 @@
+export type {
+  BooleanOperationNode,
+  CanvasNode,
+  ComponentNode,
+  ComponentSetNode,
+  ConnectorNode,
+  DocumentNode,
+  EllipseNode,
+  EmbedNode,
+  FigmaNode,
+  FrameNode,
+  GroupNode,
+  InstanceNode,
+  LineNode,
+  LinkUnfurlNode,
+  RectangleNode,
+  RegularPolygonNode,
+  SectionNode,
+  ShapeWithTextNode,
+  SliceNode,
+  StarNode,
+  StickyNode,
+  TableCellNode,
+  TableNode,
+  TextNode,
+  TextPathNode,
+  TransformGroupNode,
+  UnknownNode,
+  VectorNode,
+  WashiTapeNode,
+  WidgetNode,
+} from "./nodes";
+
+export {
+  Figmatic,
+  TokensCollection,
+  NodesCollection,
+  ColorValue,
+  type WithColorValues,
+  type FigmaComponent,
+  type ParsedNode,
+  type ComponentParsers,
+  type ExportPlugin,
+  Parser,
+  GraphicParser,
+  Processor,
+} from "./resources";
+
+export { FontsCollection, NodeStyles, NodeStylesCollection } from "./resources/utilities/maps";
+
+export * from "./types";

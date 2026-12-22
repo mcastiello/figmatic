@@ -2,4 +2,5 @@
 node_modules
 dist
 coverage
-test.ts
+examples/html-storybook/src
+examples/html-storybook/.env-local

@@ -1,32 +1,27 @@
-name: Figmatic Release
+name: Figmatic Version Packages
 
 on:
   push:
-    branches: [ master ]
-    paths:
-      - "src/**"
-      - "package.json"
+    branches: [master]
+
+concurrency:
+  group: figmatic-version-master
+  queue: max
 
 jobs:
-  build:
-    name: Release
+  version:
+    name: Version Packages
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+          ref: master
+      - name: Commit Changesets versions
+        uses: ./.github/actions/version-packages
         with:
-          node-version-file: ./package.json
-      - name: Configure
-        run: |
-          echo //registry.npmjs.org/:_authToken=${{secrets.NPM_TOKEN}} >> ~/.npmrc
-      - name: Install
-        run: yarn install
-      - name: Build
-        run: yarn build
-      - name: Release
-        run: yarn publish --access=public
+          github-token: ${{ github.token }}

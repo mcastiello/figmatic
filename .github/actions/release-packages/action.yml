@@ -1,0 +1,49 @@
+name: Release versioned Figmatic packages
+description: Build and publish the package versions in a Changesets version commit.
+inputs:
+  before-sha:
+    description: The parent of the version commit.
+    required: true
+  version-sha:
+    description: The Changesets version commit on master.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check out the version commit
+      shell: bash
+      env:
+        BEFORE_SHA: ${{ inputs.before-sha }}
+        VERSION_SHA: ${{ inputs.version-sha }}
+      run: |
+        if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ || ! "$VERSION_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          echo 'Expected full commit SHAs for the version commit and its parent.' >&2
+          exit 1
+        fi
+        if ! git merge-base --is-ancestor "$VERSION_SHA" HEAD ||
+          [[ "$(git show -s --format=%P "$VERSION_SHA")" != "$BEFORE_SHA" ]] ||
+          [[ "$(git show -s --format=%s "$VERSION_SHA")" != 'chore: version packages' ]]; then
+          echo 'Expected a Changesets version commit with the supplied parent on master.' >&2
+          exit 1
+        fi
+        git checkout --detach "$VERSION_SHA"
+    - name: Set up pnpm
+      uses: pnpm/action-setup@v4
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        registry-url: https://registry.npmjs.org
+        cache: pnpm
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Build and publish versioned packages
+      shell: bash
+      env:
+        BEFORE_SHA: ${{ inputs.before-sha }}
+        VERSION_SHA: ${{ inputs.version-sha }}
+        GH_TOKEN: ${{ github.token }}
+        GIT_COMMITTER_NAME: github-actions[bot]
+        GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      run: node "$GITHUB_ACTION_PATH/release.mjs"

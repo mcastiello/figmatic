@@ -1,0 +1,24 @@
+name: Version workspace packages
+description: Consume pending changesets, push the version commit, and dispatch its release workflow.
+inputs:
+  branch:
+    description: Branch to receive the version commit.
+    default: master
+  github-token:
+    description: GitHub workflow token with permission to dispatch the release workflow.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+    - name: Commit package versions
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        VERSION_BRANCH: ${{ inputs.branch }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$ACTION_PATH/version.sh"
