@@ -12,15 +12,26 @@ jobs:
   version:
     name: Version Packages
     runs-on: ubuntu-latest
+    environment: master-push
     permissions:
-      contents: write
+      contents: read
       actions: write
     steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.FIGMATIC_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FIGMATIC_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: master
+          token: ${{ steps.app-token.outputs.token }}
+
       - name: Commit Changesets versions
         uses: ./.github/actions/version-packages
         with:
