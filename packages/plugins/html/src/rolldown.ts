@@ -28,7 +28,7 @@ const tokensName = "tokens.css";
 export function figmaticComponents({
   componentsDir,
   packageName,
-  log = console.log,
+  log,
 }: FigmaticComponentsOptions): Plugin {
   let directory: string;
   let entries: Map<string, string>;
@@ -160,7 +160,7 @@ configureCompactVariantClasses();`;
       });
       const declarations = emitComponentDeclarations(optimizedSources, outputNames, runtime);
       for (const [fileName, source] of declarations) this.emitFile({ type: "asset", fileName, source });
-      log(["Figmatic component sizes", ...sizes.sort()].join("\n"));
+      log?.(["Figmatic component sizes", ...sizes.sort()].join("\n"));
     },
   };
 }
