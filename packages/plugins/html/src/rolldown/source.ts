@@ -66,8 +66,7 @@ export function componentEdits(source: string, program: unknown, aliases: Compon
   visit(program, (node) => {
     if (node.type === "TemplateLiteral") {
       const kind = sourceTemplate.exec(source.slice(Math.max(0, node.start - 80), node.start))?.[1] as
-        | TemplateKind
-        | undefined;
+        TemplateKind | undefined;
       if (kind) {
         const suffix = previousCleanup.exec(source.slice(node.end))?.[0];
         const code = compactTemplate(source, node as TemplateNode, kind, aliases);

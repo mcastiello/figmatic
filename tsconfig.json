@@ -10,7 +10,8 @@
     "emitDeclarationOnly": false,
     "forceConsistentCasingInFileNames": true,
     "module": "esnext",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
   "files": []

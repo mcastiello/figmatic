@@ -6,6 +6,7 @@ import { NodesCollection } from "./nodes-collection";
 import { TokensCollection } from "./tokens-collection";
 import {
   ExportFormat,
+  FigmaticEvents,
   NodeType,
   StyleType,
   type FigmaFile,
@@ -15,6 +16,7 @@ import {
 import { ColorValue } from "./parse/color";
 import { Parser } from "./parse/parser";
 import { Processor } from "./parse/processor";
+import { Logger } from "./utilities/log";
 
 const pageScopedFile: FigmaFile = {
   ...figmaFile,
@@ -108,6 +110,57 @@ describe("Figmatic", () => {
     expect(NodesCollection.getByType(NodeType.Frame).length).toEqual(3);
     expect(NodesCollection.getByName(/Graphic/).length).toEqual(10);
     expect(NodesCollection.getByName("Graphic").length).toEqual(9);
+  });
+
+  test("reports graphic download progress around the underlying request", async () => {
+    requestFile.mockResolvedValueOnce(pageScopedFile);
+    await Figmatic.load("graphic-progress", "test-token");
+
+    const graphic = NodesCollection.get("button-default")!;
+    const images = { "button-default": "<svg />" };
+    const response = Promise.withResolvers<typeof images>();
+    const download = jest.spyOn(FigmaApi, "downloadGraphicNodes").mockReturnValueOnce(response.promise);
+    const started = jest.fn();
+    const completed = jest.fn();
+    const payload = { nodes: ["State=Default"], format: ExportFormat.SVG, scale: 2 };
+    Logger.channel.clearCache(FigmaticEvents.GraphicDownloadStarted);
+    Logger.channel.clearCache(FigmaticEvents.GraphicDownloadCompleted);
+    const unsubscribeStarted = Figmatic.subscribe(FigmaticEvents.GraphicDownloadStarted, started, { sync: true });
+    const unsubscribeCompleted = Figmatic.subscribe(FigmaticEvents.GraphicDownloadCompleted, completed, { sync: true });
+
+    try {
+      const pending = Figmatic.downloadGraphics([graphic], ExportFormat.SVG, 2);
+      expect(started).toHaveBeenCalledWith(payload);
+      expect(completed).not.toHaveBeenCalled();
+
+      response.resolve(images);
+      await expect(pending).resolves.toEqual(images);
+      expect(completed).toHaveBeenCalledWith(payload);
+    } finally {
+      response.resolve(images);
+      unsubscribeStarted();
+      unsubscribeCompleted();
+      download.mockRestore();
+    }
+  });
+
+  test("reports a variable download failure without dropping the loaded document", async () => {
+    const error = new Error("Variable endpoint unavailable");
+    const failed = jest.fn();
+    requestFile.mockResolvedValueOnce(pageScopedFile);
+    requestLocalVariables.mockRejectedValueOnce(error);
+    Logger.channel.clearCache(FigmaticEvents.TokensDownloadFailed);
+    const unsubscribe = Figmatic.subscribe(FigmaticEvents.TokensDownloadFailed, failed, { sync: true });
+
+    try {
+      await Figmatic.load("token-download-failure", "test-token");
+      expect(failed).toHaveBeenCalledTimes(1);
+      expect(failed).toHaveBeenCalledWith(error);
+      expect(Figmatic.fileData?.document.children?.map(({ id }) => id)).toEqual(["exports-page", "drafts-page"]);
+      expect(TokensCollection.size).toBe(0);
+    } finally {
+      unsubscribe();
+    }
   });
 
   test("keeps published variable metadata separate from local token values", async () => {

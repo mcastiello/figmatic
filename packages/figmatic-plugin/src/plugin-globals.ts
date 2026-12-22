@@ -37,10 +37,8 @@ export interface FetchResponse {
 export interface FigmaPluginGlobals {
   readonly figma: PluginAPI;
   readonly __html__: string | undefined;
-  readonly __uiFiles__:
-    | {
-        [key: string]: string;
-      }
-    | undefined;
+  readonly __uiFiles__: {
+    [key: string]: string;
+  } | undefined;
   readonly fetch: (url: string, init?: FetchOptions) => Promise<FetchResponse>;
 }

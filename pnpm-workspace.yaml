@@ -1,3 +1,9 @@
 packages:
   - packages/*
   - packages/plugins/*
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+minimumReleaseAgeExclude:
+  - '@mcastiello/cancellable-promise@0.0.4'
+  - '@mcastiello/event-bus@0.1.4'
